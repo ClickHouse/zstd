@@ -230,20 +230,16 @@ _start: /* Requires: ip0 */
 
         /* check repcode at ip[2] */
         if ((MEM_read32(ip2) == rval) & (rep_offset1 > 0)) {
-            ip0 = ip2;
-            match0 = ip0 - rep_offset1;
-            mLength = ip0[-1] == match0[-1];
-            ip0 -= mLength;
-            match0 -= mLength;
-            offcode = REPCODE1_TO_OFFBASE;
-            mLength += 4;
-
-            /* Write next hash table entry: it's already calculated.
-             * This write is known to be safe because ip1 is before the
-             * repcode (ip2). */
+            /* Count forward before extending backwards so the two lengths
+             * can be computed independently. */
+            size_t const repLength = ZSTD_count(ip2, ip2 - rep_offset1, iend);
+            size_t const back = ip2[-1] == (ip2 - rep_offset1)[-1];
             hashTable[hash1] = (U32)(ip1 - base);
 
-            goto _match;
+            ip0 = ip2 - back;
+            offcode = REPCODE1_TO_OFFBASE;
+            mLength = repLength + back;
+            goto _store;
         }
 
          if (matchFound(ip0, base + matchIdx, matchIdx, prefixStartIndex)) {
@@ -347,11 +343,10 @@ _offset: /* Requires: ip0, idx */
         mLength++;
     }
 
-_match: /* Requires: ip0, match0, offcode */
-
     /* Count the forward length. */
     mLength += ZSTD_count(ip0 + mLength, match0 + mLength, iend);
 
+_store:
     ZSTD_storeSeq(seqStore, (size_t)(ip0 - anchor), anchor, iend, offcode, mLength);
 
     ip0 += mLength;
