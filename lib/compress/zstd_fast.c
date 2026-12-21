@@ -162,6 +162,13 @@ size_t ZSTD_compressBlock_fast_noDict_generic(
     const BYTE* const prefixStart = base + prefixStartIndex;
     const BYTE* const iend = istart + srcSize;
     const BYTE* const ilimit = iend - HASH_READ_SIZE;
+    /* The repcode at ip0 + 2 is checked before the hash candidate of ip0, so a
+     * short repcode can hide a long match at ip0 every time, e.g. on repeating
+     * UInt64 values. Look for one only where a sequence ends past segEnd, so
+     * that the search loop stays as it is. probeGap sets the next segment end:
+     * soon while the candidates match, late while they do not. */
+    const BYTE* segEnd = srcSize > 576 + HASH_READ_SIZE ? istart + 576 : ilimit;
+    size_t probeGap = 8;
 
     const BYTE* anchor = istart;
     const BYTE* ip0 = istart;
@@ -211,7 +218,7 @@ _start: /* Requires: ip0 */
     ip2 = ip0 + step;
     ip3 = ip2 + 1;
 
-    if (ip3 >= ilimit) {
+    if (UNLIKELY(ip3 >= segEnd)) {
         goto _cleanup;
     }
 
@@ -301,6 +308,46 @@ _start: /* Requires: ip0 */
     } while (ip3 < ilimit);
 
 _cleanup:
+    if (segEnd < ilimit) {
+        /* End of a segment, not of the block. At 72 sequences, even `ZSTD_fast`
+         * can use dynamic FSE tables for lengths (see `ZSTD_selectEncodingType`),
+         * and ending a block just below that can cost more than a few short
+         * matches, so look only from there. Before, aim at the 72nd sequence
+         * with the average sequence length since prefixStart. */
+        size_t const nbSeq = (size_t)(seqStore->sequences - seqStore->sequencesStart);
+        size_t segSize = probeGap;
+        if (nbSeq < 72) {
+            segSize = (72 - nbSeq) * ((size_t)(ip0 - prefixStart) / (nbSeq + 1));
+            segSize = segSize < 1024 ? segSize : 1024;
+        } else if (ip0 + stepSize <= ilimit
+                   && (rep_offset1 == 0 || MEM_read64(ip0 + stepSize) != MEM_read64(ip0 + stepSize - rep_offset1))) {
+            size_t const h0 = ZSTD_hashPtr(ip0, hlog, mls);
+            U32 const idx = hashTable[h0];
+            U32 const curr = (U32)(ip0 - base);
+            size_t len = 0;
+            if (idx >= prefixStartIndex && idx < curr && curr - idx != rep_offset1
+                && MEM_read64(ip0) == MEM_read64(base + idx)) {
+                len = 8 + ZSTD_count(ip0 + 8, base + idx + 8, iend - ip0 > 64 ? ip0 + 64 : iend);
+            }
+            /* Take a long match at ip0 rather than a short repcode at ip0 + stepSize. */
+            if (len >= 64) {
+                probeGap = 8;
+                current0 = curr;
+                hashTable[h0] = curr;
+                matchIdx = idx;
+                goto _offset;
+            }
+            /* Look again sooner after a candidate of 16 bytes or more, later after a shorter one. */
+            if (len < 16) {
+                probeGap = probeGap < 8192 ? 2 * probeGap : 8192;
+            } else if (probeGap > 8) {
+                probeGap /= 2;
+            }
+            segSize = probeGap;
+        }
+        segEnd = ilimit - ip0 > (ptrdiff_t)(segSize + stepSize) ? ip0 + segSize + stepSize : ilimit;
+        goto _start;
+    }
     /* Note that there are probably still a couple positions one could search.
      * However, it seems to be a meaningful performance hit to try to search
      * them. So let's not. */
