@@ -2,10 +2,10 @@ Data,                               Config,                             Method, 
 silesia.tar,                        level -5,                           compress simple,                    6858645
 silesia.tar,                        level -3,                           compress simple,                    6502918
 silesia.tar,                        level -1,                           compress simple,                    6175652
-silesia.tar,                        level 0,                            compress simple,                    4829268
+silesia.tar,                        level 0,                            compress simple,                    4829199
 silesia.tar,                        level 1,                            compress simple,                    5307218
-silesia.tar,                        level 3,                            compress simple,                    4829268
-silesia.tar,                        level 4,                            compress simple,                    4767074
+silesia.tar,                        level 3,                            compress simple,                    4829199
+silesia.tar,                        level 4,                            compress simple,                    4767059
 silesia.tar,                        level 5,                            compress simple,                    4662847
 silesia.tar,                        level 6,                            compress simple,                    4597877
 silesia.tar,                        level 7,                            compress simple,                    4563998
@@ -13,7 +13,7 @@ silesia.tar,                        level 9,                            compress
 silesia.tar,                        level 13,                           compress simple,                    4484732
 silesia.tar,                        level 16,                           compress simple,                    4355572
 silesia.tar,                        level 19,                           compress simple,                    4257629
-silesia.tar,                        uncompressed literals,              compress simple,                    4829268
+silesia.tar,                        uncompressed literals,              compress simple,                    4829199
 silesia.tar,                        uncompressed literals optimal,      compress simple,                    4257629
 silesia.tar,                        huffman literals,                   compress simple,                    6175652
 github.tar,                         level -5,                           compress simple,                    52173
@@ -36,10 +36,10 @@ github.tar,                         huffman literals,                   compress
 silesia,                            level -5,                           compress cctx,                      6854963
 silesia,                            level -3,                           compress cctx,                      6502842
 silesia,                            level -1,                           compress cctx,                      6173692
-silesia,                            level 0,                            compress cctx,                      4832054
+silesia,                            level 0,                            compress cctx,                      4832044
 silesia,                            level 1,                            compress cctx,                      5304313
-silesia,                            level 3,                            compress cctx,                      4832054
-silesia,                            level 4,                            compress cctx,                      4768799
+silesia,                            level 3,                            compress cctx,                      4832044
+silesia,                            level 4,                            compress cctx,                      4768800
 silesia,                            level 5,                            compress cctx,                      4663718
 silesia,                            level 6,                            compress cctx,                      4600034
 silesia,                            level 7,                            compress cctx,                      4566069
@@ -47,17 +47,17 @@ silesia,                            level 9,                            compress
 silesia,                            level 13,                           compress cctx,                      4488969
 silesia,                            level 16,                           compress cctx,                      4356799
 silesia,                            level 19,                           compress cctx,                      4265851
-silesia,                            long distance mode,                 compress cctx,                      4832054
-silesia,                            multithreaded,                      compress cctx,                      4832054
-silesia,                            multithreaded long distance mode,   compress cctx,                      4832054
+silesia,                            long distance mode,                 compress cctx,                      4832044
+silesia,                            multithreaded,                      compress cctx,                      4832044
+silesia,                            multithreaded long distance mode,   compress cctx,                      4832044
 silesia,                            small window log,                   compress cctx,                      7082907
 silesia,                            small hash log,                     compress cctx,                      6525510
 silesia,                            small chain log,                    compress cctx,                      4912248
 silesia,                            explicit params,                    compress cctx,                      4789676
-silesia,                            uncompressed literals,              compress cctx,                      4832054
+silesia,                            uncompressed literals,              compress cctx,                      4832044
 silesia,                            uncompressed literals optimal,      compress cctx,                      4265851
 silesia,                            huffman literals,                   compress cctx,                      6173692
-silesia,                            multithreaded with advanced params, compress cctx,                      4832054
+silesia,                            multithreaded with advanced params, compress cctx,                      4832044
 github,                             level -5,                           compress cctx,                      204407
 github,                             level -5 with dict,                 compress cctx,                      47581
 github,                             level -3,                           compress cctx,                      193253
@@ -100,10 +100,10 @@ github,                             multithreaded with advanced params, compress
 silesia,                            level -5,                           zstdcli,                            6854786
 silesia,                            level -3,                           zstdcli,                            6502339
 silesia,                            level -1,                           zstdcli,                            6171433
-silesia,                            level 0,                            zstdcli,                            4833113
+silesia,                            level 0,                            zstdcli,                            4833103
 silesia,                            level 1,                            zstdcli,                            5302158
-silesia,                            level 3,                            zstdcli,                            4833113
-silesia,                            level 4,                            zstdcli,                            4770061
+silesia,                            level 3,                            zstdcli,                            4833103
+silesia,                            level 4,                            zstdcli,                            4770062
 silesia,                            level 5,                            zstdcli,                            4663332
 silesia,                            level 6,                            zstdcli,                            4599601
 silesia,                            level 7,                            zstdcli,                            4565601
@@ -111,24 +111,24 @@ silesia,                            level 9,                            zstdcli,
 silesia,                            level 13,                           zstdcli,                            4488438
 silesia,                            level 16,                           zstdcli,                            4358150
 silesia,                            level 19,                           zstdcli,                            4265929
-silesia,                            long distance mode,                 zstdcli,                            4824322
-silesia,                            multithreaded,                      zstdcli,                            4833113
-silesia,                            multithreaded long distance mode,   zstdcli,                            4824322
+silesia,                            long distance mode,                 zstdcli,                            4824317
+silesia,                            multithreaded,                      zstdcli,                            4833103
+silesia,                            multithreaded long distance mode,   zstdcli,                            4824317
 silesia,                            small window log,                   zstdcli,                            7094528
 silesia,                            small hash log,                     zstdcli,                            6527214
 silesia,                            small chain log,                    zstdcli,                            4911647
 silesia,                            explicit params,                    zstdcli,                            4790803
-silesia,                            uncompressed literals,              zstdcli,                            5118235
+silesia,                            uncompressed literals,              zstdcli,                            5118230
 silesia,                            uncompressed literals optimal,      zstdcli,                            4316761
 silesia,                            huffman literals,                   zstdcli,                            5316837
-silesia,                            multithreaded with advanced params, zstdcli,                            5118235
+silesia,                            multithreaded with advanced params, zstdcli,                            5118230
 silesia.tar,                        level -5,                           zstdcli,                            6859738
 silesia.tar,                        level -3,                           zstdcli,                            6504270
 silesia.tar,                        level -1,                           zstdcli,                            6176524
-silesia.tar,                        level 0,                            zstdcli,                            4836004
+silesia.tar,                        level 0,                            zstdcli,                            4835944
 silesia.tar,                        level 1,                            zstdcli,                            5308858
-silesia.tar,                        level 3,                            zstdcli,                            4836004
-silesia.tar,                        level 4,                            zstdcli,                            4774061
+silesia.tar,                        level 3,                            zstdcli,                            4835944
+silesia.tar,                        level 4,                            zstdcli,                            4774066
 silesia.tar,                        level 5,                            zstdcli,                            4667310
 silesia.tar,                        level 6,                            zstdcli,                            4602398
 silesia.tar,                        level 7,                            zstdcli,                            4568891
@@ -136,18 +136,18 @@ silesia.tar,                        level 9,                            zstdcli,
 silesia.tar,                        level 13,                           zstdcli,                            4488484
 silesia.tar,                        level 16,                           zstdcli,                            4357018
 silesia.tar,                        level 19,                           zstdcli,                            4259593
-silesia.tar,                        no source size,                     zstdcli,                            4836000
-silesia.tar,                        long distance mode,                 zstdcli,                            4827730
-silesia.tar,                        multithreaded,                      zstdcli,                            4836004
-silesia.tar,                        multithreaded long distance mode,   zstdcli,                            4827730
+silesia.tar,                        no source size,                     zstdcli,                            4835940
+silesia.tar,                        long distance mode,                 zstdcli,                            4827712
+silesia.tar,                        multithreaded,                      zstdcli,                            4835944
+silesia.tar,                        multithreaded long distance mode,   zstdcli,                            4827712
 silesia.tar,                        small window log,                   zstdcli,                            7100110
 silesia.tar,                        small hash log,                     zstdcli,                            6530127
 silesia.tar,                        small chain log,                    zstdcli,                            4915865
 silesia.tar,                        explicit params,                    zstdcli,                            4808370
-silesia.tar,                        uncompressed literals,              zstdcli,                            5116583
+silesia.tar,                        uncompressed literals,              zstdcli,                            5116519
 silesia.tar,                        uncompressed literals optimal,      zstdcli,                            4306520
 silesia.tar,                        huffman literals,                   zstdcli,                            5324014
-silesia.tar,                        multithreaded with advanced params, zstdcli,                            5116583
+silesia.tar,                        multithreaded with advanced params, zstdcli,                            5116519
 github,                             level -5,                           zstdcli,                            206407
 github,                             level -5 with dict,                 zstdcli,                            47832
 github,                             level -3,                           zstdcli,                            195253
@@ -231,10 +231,10 @@ github.tar,                         multithreaded with advanced params, zstdcli,
 silesia,                            level -5,                           advanced one pass,                  6854963
 silesia,                            level -3,                           advanced one pass,                  6502842
 silesia,                            level -1,                           advanced one pass,                  6173692
-silesia,                            level 0,                            advanced one pass,                  4832054
+silesia,                            level 0,                            advanced one pass,                  4832044
 silesia,                            level 1,                            advanced one pass,                  5304313
-silesia,                            level 3,                            advanced one pass,                  4832054
-silesia,                            level 4,                            advanced one pass,                  4768799
+silesia,                            level 3,                            advanced one pass,                  4832044
+silesia,                            level 4,                            advanced one pass,                  4768800
 silesia,                            level 5 row 1,                      advanced one pass,                  4663718
 silesia,                            level 5 row 2,                      advanced one pass,                  4666272
 silesia,                            level 5,                            advanced one pass,                  4663718
@@ -250,25 +250,25 @@ silesia,                            level 12 row 2,                     advanced
 silesia,                            level 13,                           advanced one pass,                  4488969
 silesia,                            level 16,                           advanced one pass,                  4356799
 silesia,                            level 19,                           advanced one pass,                  4265851
-silesia,                            no source size,                     advanced one pass,                  4832054
-silesia,                            long distance mode,                 advanced one pass,                  4823219
-silesia,                            multithreaded,                      advanced one pass,                  4833065
-silesia,                            multithreaded long distance mode,   advanced one pass,                  4824274
+silesia,                            no source size,                     advanced one pass,                  4832044
+silesia,                            long distance mode,                 advanced one pass,                  4823209
+silesia,                            multithreaded,                      advanced one pass,                  4833055
+silesia,                            multithreaded long distance mode,   advanced one pass,                  4824269
 silesia,                            small window log,                   advanced one pass,                  7094480
 silesia,                            small hash log,                     advanced one pass,                  6525510
 silesia,                            small chain log,                    advanced one pass,                  4912248
 silesia,                            explicit params,                    advanced one pass,                  4791219
-silesia,                            uncompressed literals,              advanced one pass,                  5117526
+silesia,                            uncompressed literals,              advanced one pass,                  5117521
 silesia,                            uncompressed literals optimal,      advanced one pass,                  4316644
 silesia,                            huffman literals,                   advanced one pass,                  5319114
-silesia,                            multithreaded with advanced params, advanced one pass,                  5118187
+silesia,                            multithreaded with advanced params, advanced one pass,                  5118182
 silesia.tar,                        level -5,                           advanced one pass,                  6858645
 silesia.tar,                        level -3,                           advanced one pass,                  6502918
 silesia.tar,                        level -1,                           advanced one pass,                  6175652
-silesia.tar,                        level 0,                            advanced one pass,                  4829268
+silesia.tar,                        level 0,                            advanced one pass,                  4829199
 silesia.tar,                        level 1,                            advanced one pass,                  5307218
-silesia.tar,                        level 3,                            advanced one pass,                  4829268
-silesia.tar,                        level 4,                            advanced one pass,                  4767074
+silesia.tar,                        level 3,                            advanced one pass,                  4829199
+silesia.tar,                        level 4,                            advanced one pass,                  4767059
 silesia.tar,                        level 5 row 1,                      advanced one pass,                  4662847
 silesia.tar,                        level 5 row 2,                      advanced one pass,                  4666825
 silesia.tar,                        level 5,                            advanced one pass,                  4662847
@@ -284,18 +284,18 @@ silesia.tar,                        level 12 row 2,                     advanced
 silesia.tar,                        level 13,                           advanced one pass,                  4484732
 silesia.tar,                        level 16,                           advanced one pass,                  4355572
 silesia.tar,                        level 19,                           advanced one pass,                  4257629
-silesia.tar,                        no source size,                     advanced one pass,                  4829268
-silesia.tar,                        long distance mode,                 advanced one pass,                  4815801
-silesia.tar,                        multithreaded,                      advanced one pass,                  4836000
-silesia.tar,                        multithreaded long distance mode,   advanced one pass,                  4827726
+silesia.tar,                        no source size,                     advanced one pass,                  4829199
+silesia.tar,                        long distance mode,                 advanced one pass,                  4815784
+silesia.tar,                        multithreaded,                      advanced one pass,                  4835940
+silesia.tar,                        multithreaded long distance mode,   advanced one pass,                  4827708
 silesia.tar,                        small window log,                   advanced one pass,                  7100064
 silesia.tar,                        small hash log,                     advanced one pass,                  6530222
 silesia.tar,                        small chain log,                    advanced one pass,                  4915689
 silesia.tar,                        explicit params,                    advanced one pass,                  4790421
-silesia.tar,                        uncompressed literals,              advanced one pass,                  5114702
+silesia.tar,                        uncompressed literals,              advanced one pass,                  5114626
 silesia.tar,                        uncompressed literals optimal,      advanced one pass,                  4306289
 silesia.tar,                        huffman literals,                   advanced one pass,                  5323412
-silesia.tar,                        multithreaded with advanced params, advanced one pass,                  5116579
+silesia.tar,                        multithreaded with advanced params, advanced one pass,                  5116515
 github,                             level -5,                           advanced one pass,                  204407
 github,                             level -5 with dict,                 advanced one pass,                  45832
 github,                             level -3,                           advanced one pass,                  193253
@@ -549,10 +549,10 @@ github.tar,                         multithreaded with advanced params, advanced
 silesia,                            level -5,                           advanced one pass small out,        6854963
 silesia,                            level -3,                           advanced one pass small out,        6502842
 silesia,                            level -1,                           advanced one pass small out,        6173692
-silesia,                            level 0,                            advanced one pass small out,        4832054
+silesia,                            level 0,                            advanced one pass small out,        4832044
 silesia,                            level 1,                            advanced one pass small out,        5304313
-silesia,                            level 3,                            advanced one pass small out,        4832054
-silesia,                            level 4,                            advanced one pass small out,        4768799
+silesia,                            level 3,                            advanced one pass small out,        4832044
+silesia,                            level 4,                            advanced one pass small out,        4768800
 silesia,                            level 5 row 1,                      advanced one pass small out,        4663718
 silesia,                            level 5 row 2,                      advanced one pass small out,        4666272
 silesia,                            level 5,                            advanced one pass small out,        4663718
@@ -568,25 +568,25 @@ silesia,                            level 12 row 2,                     advanced
 silesia,                            level 13,                           advanced one pass small out,        4488969
 silesia,                            level 16,                           advanced one pass small out,        4356799
 silesia,                            level 19,                           advanced one pass small out,        4265851
-silesia,                            no source size,                     advanced one pass small out,        4832054
-silesia,                            long distance mode,                 advanced one pass small out,        4823219
-silesia,                            multithreaded,                      advanced one pass small out,        4833065
-silesia,                            multithreaded long distance mode,   advanced one pass small out,        4824274
+silesia,                            no source size,                     advanced one pass small out,        4832044
+silesia,                            long distance mode,                 advanced one pass small out,        4823209
+silesia,                            multithreaded,                      advanced one pass small out,        4833055
+silesia,                            multithreaded long distance mode,   advanced one pass small out,        4824269
 silesia,                            small window log,                   advanced one pass small out,        7094480
 silesia,                            small hash log,                     advanced one pass small out,        6525510
 silesia,                            small chain log,                    advanced one pass small out,        4912248
 silesia,                            explicit params,                    advanced one pass small out,        4791219
-silesia,                            uncompressed literals,              advanced one pass small out,        5117526
+silesia,                            uncompressed literals,              advanced one pass small out,        5117521
 silesia,                            uncompressed literals optimal,      advanced one pass small out,        4316644
 silesia,                            huffman literals,                   advanced one pass small out,        5319114
-silesia,                            multithreaded with advanced params, advanced one pass small out,        5118187
+silesia,                            multithreaded with advanced params, advanced one pass small out,        5118182
 silesia.tar,                        level -5,                           advanced one pass small out,        6858645
 silesia.tar,                        level -3,                           advanced one pass small out,        6502918
 silesia.tar,                        level -1,                           advanced one pass small out,        6175652
-silesia.tar,                        level 0,                            advanced one pass small out,        4829268
+silesia.tar,                        level 0,                            advanced one pass small out,        4829199
 silesia.tar,                        level 1,                            advanced one pass small out,        5307218
-silesia.tar,                        level 3,                            advanced one pass small out,        4829268
-silesia.tar,                        level 4,                            advanced one pass small out,        4767074
+silesia.tar,                        level 3,                            advanced one pass small out,        4829199
+silesia.tar,                        level 4,                            advanced one pass small out,        4767059
 silesia.tar,                        level 5 row 1,                      advanced one pass small out,        4662847
 silesia.tar,                        level 5 row 2,                      advanced one pass small out,        4666825
 silesia.tar,                        level 5,                            advanced one pass small out,        4662847
@@ -602,18 +602,18 @@ silesia.tar,                        level 12 row 2,                     advanced
 silesia.tar,                        level 13,                           advanced one pass small out,        4484732
 silesia.tar,                        level 16,                           advanced one pass small out,        4355572
 silesia.tar,                        level 19,                           advanced one pass small out,        4257629
-silesia.tar,                        no source size,                     advanced one pass small out,        4829268
-silesia.tar,                        long distance mode,                 advanced one pass small out,        4815801
-silesia.tar,                        multithreaded,                      advanced one pass small out,        4836000
-silesia.tar,                        multithreaded long distance mode,   advanced one pass small out,        4827726
+silesia.tar,                        no source size,                     advanced one pass small out,        4829199
+silesia.tar,                        long distance mode,                 advanced one pass small out,        4815784
+silesia.tar,                        multithreaded,                      advanced one pass small out,        4835940
+silesia.tar,                        multithreaded long distance mode,   advanced one pass small out,        4827708
 silesia.tar,                        small window log,                   advanced one pass small out,        7100064
 silesia.tar,                        small hash log,                     advanced one pass small out,        6530222
 silesia.tar,                        small chain log,                    advanced one pass small out,        4915689
 silesia.tar,                        explicit params,                    advanced one pass small out,        4790421
-silesia.tar,                        uncompressed literals,              advanced one pass small out,        5114702
+silesia.tar,                        uncompressed literals,              advanced one pass small out,        5114626
 silesia.tar,                        uncompressed literals optimal,      advanced one pass small out,        4306289
 silesia.tar,                        huffman literals,                   advanced one pass small out,        5323412
-silesia.tar,                        multithreaded with advanced params, advanced one pass small out,        5116579
+silesia.tar,                        multithreaded with advanced params, advanced one pass small out,        5116515
 github,                             level -5,                           advanced one pass small out,        204407
 github,                             level -5 with dict,                 advanced one pass small out,        45832
 github,                             level -3,                           advanced one pass small out,        193253
@@ -867,10 +867,10 @@ github.tar,                         multithreaded with advanced params, advanced
 silesia,                            level -5,                           advanced streaming,                 6855623
 silesia,                            level -3,                           advanced streaming,                 6502365
 silesia,                            level -1,                           advanced streaming,                 6172194
-silesia,                            level 0,                            advanced streaming,                 4835804
+silesia,                            level 0,                            advanced streaming,                 4835794
 silesia,                            level 1,                            advanced streaming,                 5301592
-silesia,                            level 3,                            advanced streaming,                 4835804
-silesia,                            level 4,                            advanced streaming,                 4773049
+silesia,                            level 3,                            advanced streaming,                 4835794
+silesia,                            level 4,                            advanced streaming,                 4773050
 silesia,                            level 5 row 1,                      advanced streaming,                 4664679
 silesia,                            level 5 row 2,                      advanced streaming,                 4667307
 silesia,                            level 5,                            advanced streaming,                 4664679
@@ -886,18 +886,18 @@ silesia,                            level 12 row 2,                     advanced
 silesia,                            level 13,                           advanced streaming,                 4490650
 silesia,                            level 16,                           advanced streaming,                 4358094
 silesia,                            level 19,                           advanced streaming,                 4265908
-silesia,                            no source size,                     advanced streaming,                 4835768
-silesia,                            long distance mode,                 advanced streaming,                 4827001
-silesia,                            multithreaded,                      advanced streaming,                 4833065
-silesia,                            multithreaded long distance mode,   advanced streaming,                 4824274
+silesia,                            no source size,                     advanced streaming,                 4835758
+silesia,                            long distance mode,                 advanced streaming,                 4826991
+silesia,                            multithreaded,                      advanced streaming,                 4833055
+silesia,                            multithreaded long distance mode,   advanced streaming,                 4824269
 silesia,                            small window log,                   advanced streaming,                 7110591
 silesia,                            small hash log,                     advanced streaming,                 6525259
 silesia,                            small chain log,                    advanced streaming,                 4911577
 silesia,                            explicit params,                    advanced streaming,                 4792505
-silesia,                            uncompressed literals,              advanced streaming,                 5116404
+silesia,                            uncompressed literals,              advanced streaming,                 5116399
 silesia,                            uncompressed literals optimal,      advanced streaming,                 4316533
 silesia,                            huffman literals,                   advanced streaming,                 5317690
-silesia,                            multithreaded with advanced params, advanced streaming,                 5118187
+silesia,                            multithreaded with advanced params, advanced streaming,                 5118182
 silesia.tar,                        level -5,                           advanced streaming,                 6852892
 silesia.tar,                        level -3,                           advanced streaming,                 6503446
 silesia.tar,                        level -1,                           advanced streaming,                 6175988
@@ -921,9 +921,9 @@ silesia.tar,                        level 13,                           advanced
 silesia.tar,                        level 16,                           advanced streaming,                 4358029
 silesia.tar,                        level 19,                           advanced streaming,                 4258228
 silesia.tar,                        no source size,                     advanced streaming,                 4839583
-silesia.tar,                        long distance mode,                 advanced streaming,                 4825842
-silesia.tar,                        multithreaded,                      advanced streaming,                 4836000
-silesia.tar,                        multithreaded long distance mode,   advanced streaming,                 4827726
+silesia.tar,                        long distance mode,                 advanced streaming,                 4825745
+silesia.tar,                        multithreaded,                      advanced streaming,                 4835940
+silesia.tar,                        multithreaded long distance mode,   advanced streaming,                 4827708
 silesia.tar,                        small window log,                   advanced streaming,                 7117024
 silesia.tar,                        small hash log,                     advanced streaming,                 6529503
 silesia.tar,                        small chain log,                    advanced streaming,                 4915956
@@ -931,7 +931,7 @@ silesia.tar,                        explicit params,                    advanced
 silesia.tar,                        uncompressed literals,              advanced streaming,                 5115568
 silesia.tar,                        uncompressed literals optimal,      advanced streaming,                 4306968
 silesia.tar,                        huffman literals,                   advanced streaming,                 5323457
-silesia.tar,                        multithreaded with advanced params, advanced streaming,                 5116579
+silesia.tar,                        multithreaded with advanced params, advanced streaming,                 5116515
 github,                             level -5,                           advanced streaming,                 204407
 github,                             level -5 with dict,                 advanced streaming,                 45832
 github,                             level -3,                           advanced streaming,                 193253
@@ -1185,10 +1185,10 @@ github.tar,                         multithreaded with advanced params, advanced
 silesia,                            level -5,                           old streaming,                      6855623
 silesia,                            level -3,                           old streaming,                      6502365
 silesia,                            level -1,                           old streaming,                      6172194
-silesia,                            level 0,                            old streaming,                      4835804
+silesia,                            level 0,                            old streaming,                      4835794
 silesia,                            level 1,                            old streaming,                      5301592
-silesia,                            level 3,                            old streaming,                      4835804
-silesia,                            level 4,                            old streaming,                      4773049
+silesia,                            level 3,                            old streaming,                      4835794
+silesia,                            level 4,                            old streaming,                      4773050
 silesia,                            level 5,                            old streaming,                      4664679
 silesia,                            level 6,                            old streaming,                      4601116
 silesia,                            level 7,                            old streaming,                      4567082
@@ -1196,8 +1196,8 @@ silesia,                            level 9,                            old stre
 silesia,                            level 13,                           old streaming,                      4490650
 silesia,                            level 16,                           old streaming,                      4358094
 silesia,                            level 19,                           old streaming,                      4265908
-silesia,                            no source size,                     old streaming,                      4835768
-silesia,                            uncompressed literals,              old streaming,                      4835804
+silesia,                            no source size,                     old streaming,                      4835758
+silesia,                            uncompressed literals,              old streaming,                      4835794
 silesia,                            uncompressed literals optimal,      old streaming,                      4265908
 silesia,                            huffman literals,                   old streaming,                      6172194
 silesia.tar,                        level -5,                           old streaming,                      6852892
@@ -1287,10 +1287,10 @@ github.tar,                         huffman literals,                   old stre
 silesia,                            level -5,                           old streaming advanced,             6855623
 silesia,                            level -3,                           old streaming advanced,             6502365
 silesia,                            level -1,                           old streaming advanced,             6172194
-silesia,                            level 0,                            old streaming advanced,             4835804
+silesia,                            level 0,                            old streaming advanced,             4835794
 silesia,                            level 1,                            old streaming advanced,             5301592
-silesia,                            level 3,                            old streaming advanced,             4835804
-silesia,                            level 4,                            old streaming advanced,             4773049
+silesia,                            level 3,                            old streaming advanced,             4835794
+silesia,                            level 4,                            old streaming advanced,             4773050
 silesia,                            level 5,                            old streaming advanced,             4664679
 silesia,                            level 6,                            old streaming advanced,             4601116
 silesia,                            level 7,                            old streaming advanced,             4567082
@@ -1298,18 +1298,18 @@ silesia,                            level 9,                            old stre
 silesia,                            level 13,                           old streaming advanced,             4490650
 silesia,                            level 16,                           old streaming advanced,             4358094
 silesia,                            level 19,                           old streaming advanced,             4265908
-silesia,                            no source size,                     old streaming advanced,             4835768
-silesia,                            long distance mode,                 old streaming advanced,             4835804
-silesia,                            multithreaded,                      old streaming advanced,             4835804
-silesia,                            multithreaded long distance mode,   old streaming advanced,             4835804
+silesia,                            no source size,                     old streaming advanced,             4835758
+silesia,                            long distance mode,                 old streaming advanced,             4835794
+silesia,                            multithreaded,                      old streaming advanced,             4835794
+silesia,                            multithreaded long distance mode,   old streaming advanced,             4835794
 silesia,                            small window log,                   old streaming advanced,             7110591
 silesia,                            small hash log,                     old streaming advanced,             6525259
 silesia,                            small chain log,                    old streaming advanced,             4911577
 silesia,                            explicit params,                    old streaming advanced,             4792505
-silesia,                            uncompressed literals,              old streaming advanced,             4835804
+silesia,                            uncompressed literals,              old streaming advanced,             4835794
 silesia,                            uncompressed literals optimal,      old streaming advanced,             4265908
 silesia,                            huffman literals,                   old streaming advanced,             6172194
-silesia,                            multithreaded with advanced params, old streaming advanced,             4835804
+silesia,                            multithreaded with advanced params, old streaming advanced,             4835794
 silesia.tar,                        level -5,                           old streaming advanced,             6852892
 silesia.tar,                        level -3,                           old streaming advanced,             6503446
 silesia.tar,                        level -1,                           old streaming advanced,             6175988
