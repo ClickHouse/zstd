@@ -101,6 +101,55 @@ void ZSTD_fillDoubleHashTable(ZSTD_MatchState_t* ms,
 }
 
 
+typedef struct {
+    size_t gap;   /* distance to the next probe */
+    U32 matchIdx; /* index of the match that the last probe found, or 0 */
+} ZSTD_doubleFastProbe_t;
+
+/* ZSTD_doubleFast_probeLongMatch():
+ * Looks for a match of 64 bytes or more in the long hash table at `ip`, for the
+ * end of a segment in ZSTD_compressBlock_doubleFast_noDict_generic().
+ * Requires: ip + 1 <= iend - HASH_READ_SIZE.
+ * @return: how many bytes to go before looking again. */
+FORCE_NOINLINE
+ZSTD_ALLOW_POINTER_OVERFLOW_ATTR
+size_t ZSTD_doubleFast_probeLongMatch(
+        const U32* hashLong, size_t hl0, const SeqStore_t* seqStore,
+        const BYTE* base, U32 prefixLowestIndex,
+        const BYTE* istart, const BYTE* ip, const BYTE* iend, U32 offset_1,
+        ZSTD_doubleFastProbe_t* probe)
+{
+    size_t const nbSeq = (size_t)(seqStore->sequences - seqStore->sequencesStart);
+    U32 const idx = hashLong[hl0];
+    U32 const curr = (U32)(ip - base);
+    size_t len = 0;
+
+    probe->matchIdx = 0;
+    if (nbSeq < 64) {
+        /* From 64 sequences on, `ZSTD_dfast` can use dynamic FSE tables for lengths
+         * (see `ZSTD_selectEncodingType`), so look only from there. Before, aim at
+         * the 64th sequence with the average sequence length so far. */
+        size_t const avg = (size_t)(ip - istart) / (nbSeq + 1);
+        return avg < 4096 / (64 - nbSeq) ? (64 - nbSeq) * avg : 4096;
+    }
+    if (idx >= prefixLowestIndex && idx < curr && curr - idx != offset_1
+        && MEM_read64(ip) == MEM_read64(base + idx)
+        && (offset_1 == 0 || MEM_read64(ip + 1) != MEM_read64(ip + 1 - offset_1))) {
+        len = 8 + ZSTD_count(ip + 8, base + idx + 8, iend - ip > 64 ? ip + 64 : iend);
+    }
+    if (len >= 64) {
+        probe->matchIdx = idx;
+        probe->gap = 8;
+    } else if (len >= 16) {
+        /* Look again sooner after a candidate of 16 bytes or more, later after a shorter one. */
+        probe->gap = probe->gap > 8 ? probe->gap / 2 : 8;
+    } else {
+        probe->gap = probe->gap < 8192 ? 2 * probe->gap : 8192;
+    }
+    return probe->gap;
+}
+
+
 FORCE_INLINE_TEMPLATE
 ZSTD_ALLOW_POINTER_OVERFLOW_ATTR
 size_t ZSTD_compressBlock_doubleFast_noDict_generic(
@@ -122,6 +171,12 @@ size_t ZSTD_compressBlock_doubleFast_noDict_generic(
     const BYTE* const prefixLowest = base + prefixLowestIndex;
     const BYTE* const iend = istart + srcSize;
     const BYTE* const ilimit = iend - HASH_READ_SIZE;
+    /* The repcode at ip + 1 is checked before the long hash candidate of ip, so
+     * a short repcode can hide a long match at ip every time, e.g. on repeating
+     * UInt64 values. As in ZSTD_compressBlock_fast_noDict_generic, look for one
+     * only where a sequence ends past segEnd. */
+    const BYTE* segEnd = srcSize > 512 + HASH_READ_SIZE ? istart + 512 : ilimit;
+    ZSTD_doubleFastProbe_t probe = { 8, 0 };
     U32 offset_1=rep[0], offset_2=rep[1];
     U32 offsetSaved1 = 0, offsetSaved2 = 0;
 
@@ -169,10 +224,11 @@ size_t ZSTD_compressBlock_doubleFast_noDict_generic(
         nextStep = ip + kStepIncr;
         ip1 = ip + step;
 
-        if (ip1 > ilimit) {
+        if (UNLIKELY(ip1 > segEnd)) {
             goto _cleanup;
         }
 
+_search:
         hl0 = ZSTD_hashPtr(ip, hBitsL, 8);
         idxl0 = hashLong[hl0];
         matchl0 = base + idxl0;
@@ -230,6 +286,26 @@ size_t ZSTD_compressBlock_doubleFast_noDict_generic(
         } while (ip1 <= ilimit);
 
 _cleanup:
+        if (segEnd < ilimit && ip1 <= ilimit) {
+            /* End of a segment, not of the block. */
+            size_t segSize;
+            hl0 = ZSTD_hashPtr(ip, hBitsL, 8);
+            segSize = ZSTD_doubleFast_probeLongMatch(hashLong, hl0, seqStore, base, prefixLowestIndex,
+                                                     istart, ip, iend, offset_1, &probe);
+            segEnd = (size_t)(ilimit - ip) > segSize + 1 ? ip + segSize + 1 : ilimit;
+            if (probe.matchIdx) {
+                /* Take a long match at ip rather than a short repcode at ip + 1. */
+                matchl0 = base + probe.matchIdx;
+                curr = (U32)(ip - base);
+                hashLong[hl0] = hashSmall[ZSTD_hashPtr(ip, hBitsS, mls)] = curr;
+                hl1 = ZSTD_hashPtr(ip1, hBitsL, 8);
+                mLength = ZSTD_count_inline(ip + 8, matchl0 + 8, iend) + 8;
+                offset = curr - probe.matchIdx;
+                goto _match_found;
+            }
+            goto _search;
+        }
+
         /* If offset_1 started invalid (offsetSaved1 != 0) and became valid (offset_1 != 0),
          * rotate saved offsets. See comment in ZSTD_compressBlock_fast_noDict for more context. */
         offsetSaved2 = ((offsetSaved1 != 0) && (offset_1 != 0)) ? offsetSaved1 : offsetSaved2;
