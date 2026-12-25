@@ -21,20 +21,8 @@
 /*-*************************************
 *  Dependencies
 ***************************************/
-/* qsort_r is an extension.
- *
- * Android NDK does not ship qsort_r().
- */
-#if (defined(__linux__) && !defined(__ANDROID__)) || defined(__CYGWIN__) || defined(__MSYS__)
-# ifndef _GNU_SOURCE
-#   define _GNU_SOURCE
-# endif
-#endif
-
-#define __STDC_WANT_LIB_EXT1__ 1 /* request C11 Annex K, which includes qsort_s() */
-
 #include <stdio.h>  /* fprintf */
-#include <stdlib.h> /* malloc, free, qsort_r */
+#include <stdlib.h> /* malloc, free */
 
 #include <string.h> /* memset */
 #include <time.h>   /* clock */
@@ -64,31 +52,6 @@
 */
 #define COVER_MAX_SAMPLES_SIZE (sizeof(size_t) == 8 ? ((unsigned)-1) : ((unsigned)1 GB))
 #define COVER_DEFAULT_SPLITPOINT 1.0
-
-/**
- * Select the qsort() variant used by cover
- */
-#define ZDICT_QSORT_MIN 0
-#define ZDICT_QSORT_C90 ZDICT_QSORT_MIN
-#define ZDICT_QSORT_GNU 1
-#define ZDICT_QSORT_APPLE 2
-#define ZDICT_QSORT_MSVC 3
-#define ZDICT_QSORT_C11 ZDICT_QSORT_MAX
-#define ZDICT_QSORT_MAX 4
-
-#ifndef ZDICT_QSORT
-# if defined(__APPLE__)
-#   define ZDICT_QSORT ZDICT_QSORT_APPLE /* uses qsort_r() with a different order for parameters */
-# elif (defined(__linux__) && !defined(__ANDROID__)) || defined(__CYGWIN__) || defined(__MSYS__)
-#   define ZDICT_QSORT ZDICT_QSORT_GNU /* uses qsort_r() */
-# elif defined(_WIN32) && defined(_MSC_VER)
-#   define ZDICT_QSORT ZDICT_QSORT_MSVC /* uses qsort_s() with a different order for parameters */
-# elif defined(STDC_LIB_EXT1) && (STDC_LIB_EXT1 > 0) /* C11 Annex K */
-#   define ZDICT_QSORT ZDICT_QSORT_C11 /* uses qsort_s() */
-# else
-#   define ZDICT_QSORT ZDICT_QSORT_C90 /* uses standard qsort() which is not re-entrant (requires global variable) */
-# endif
-#endif
 
 
 /*-*************************************
@@ -144,7 +107,7 @@ typedef struct COVER_map_s {
  * Clear the map.
  */
 static void COVER_map_clear(COVER_map_t *map) {
-  memset(map->data, MAP_EMPTY_VALUE, map->size * sizeof(COVER_map_pair_t));
+  memset(map->data, MAP_EMPTY_VALUE, (size_t)map->size * sizeof(COVER_map_pair_t));
 }
 
 /**
@@ -154,14 +117,35 @@ static void COVER_map_clear(COVER_map_t *map) {
  * The map is only guaranteed to be large enough to hold size elements.
  */
 static int COVER_map_init(COVER_map_t *map, U32 size) {
-  map->sizeLog = ZSTD_highbit32(size) + 2;
-  map->size = (U32)1 << map->sizeLog;
-  map->sizeMask = map->size - 1;
-  map->data = (COVER_map_pair_t *)malloc(map->size * sizeof(COVER_map_pair_t));
-  if (!map->data) {
-    map->sizeLog = 0;
-    map->size = 0;
+  map->data = NULL;
+  map->sizeLog = 0;
+  map->size = 0;
+  map->sizeMask = 0;
+  if (size == 0) {
     return 0;
+  }
+  {
+    const U32 sizeLog = ZSTD_highbit32(size) + 2;
+    if (sizeLog >= 32) {
+      return 0;
+    }
+    {
+      const U32 mapSize = (U32)1 << sizeLog;
+      const size_t allocSize = (size_t)mapSize * sizeof(COVER_map_pair_t);
+      if (allocSize / sizeof(COVER_map_pair_t) != (size_t)mapSize) {
+        return 0;
+      }
+      map->sizeLog = sizeLog;
+      map->size = mapSize;
+      map->sizeMask = mapSize - 1;
+      map->data = (COVER_map_pair_t *)malloc(allocSize);
+      if (!map->data) {
+        map->sizeLog = 0;
+        map->size = 0;
+        map->sizeMask = 0;
+        return 0;
+      }
+    }
   }
   COVER_map_clear(map);
   return 1;
@@ -265,11 +249,6 @@ typedef struct {
   int displayLevel;
 } COVER_ctx_t;
 
-#if ZDICT_QSORT == ZDICT_QSORT_C90
-/* Use global context for non-reentrant sort functions */
-static COVER_ctx_t *g_coverCtx = NULL;
-#endif
-
 /*-*************************************
 *  Helper functions
 ***************************************/
@@ -309,69 +288,145 @@ static int COVER_cmp8(COVER_ctx_t *ctx, const void *lp, const void *rp) {
   return (lhs > rhs);
 }
 
+/* Ranges this small, with dmer bytes left to compare, are finished by insertion sort. */
+#define COVER_ISORT_CUTOFF 24
+
 /**
- * Same as COVER_cmp() except ties are broken by pointer value
+ * Order by dmer, then by position. Only used for short ranges and for the
+ * final tie-break; the partitioning below compares raw bytes.
+ * `lvl` bytes are already known equal.
  */
-#if (ZDICT_QSORT == ZDICT_QSORT_MSVC) || (ZDICT_QSORT == ZDICT_QSORT_APPLE)
-static int WIN_CDECL COVER_strict_cmp(void* g_coverCtx, const void* lp, const void* rp) {
-#elif (ZDICT_QSORT == ZDICT_QSORT_GNU) || (ZDICT_QSORT == ZDICT_QSORT_C11)
-static int COVER_strict_cmp(const void *lp, const void *rp, void *g_coverCtx) {
-#else /* C90 fallback.*/
-static int COVER_strict_cmp(const void *lp, const void *rp) {
-#endif
-  int result = COVER_cmp((COVER_ctx_t*)g_coverCtx, lp, rp);
-  if (result == 0) {
-    result = lp < rp ? -1 : 1;
+static int COVER_lessFrom(const COVER_ctx_t *ctx, U32 a, U32 b, unsigned lvl)
+{
+  if (ctx->d > 8) {
+    int const c = memcmp(ctx->samples + a + lvl, ctx->samples + b + lvl,
+                         ctx->d - lvl);
+    if (c != 0) return c < 0;
+  } else {
+    U64 const mask = (ctx->d == 8) ? (U64)-1 : (((U64)1 << (8 * ctx->d)) - 1);
+    U64 const lhs = MEM_readLE64(ctx->samples + a) & mask;
+    U64 const rhs = MEM_readLE64(ctx->samples + b) & mask;
+    if (lhs != rhs) return lhs < rhs;
   }
-  return result;
+  return a < b;
 }
-/**
- * Faster version for d <= 8.
- */
-#if (ZDICT_QSORT == ZDICT_QSORT_MSVC) || (ZDICT_QSORT == ZDICT_QSORT_APPLE)
-static int WIN_CDECL COVER_strict_cmp8(void* g_coverCtx, const void* lp, const void* rp) {
-#elif (ZDICT_QSORT == ZDICT_QSORT_GNU) || (ZDICT_QSORT == ZDICT_QSORT_C11)
-static int COVER_strict_cmp8(const void *lp, const void *rp, void *g_coverCtx) {
-#else /* C90 fallback.*/
-static int COVER_strict_cmp8(const void *lp, const void *rp) {
-#endif
-  int result = COVER_cmp8((COVER_ctx_t*)g_coverCtx, lp, rp);
-  if (result == 0) {
-    result = lp < rp ? -1 : 1;
+
+static void COVER_insertionSort(const COVER_ctx_t *ctx, U32 *a, size_t n,
+                                unsigned lvl)
+{
+  size_t i;
+  for (i = 1; i < n; ++i) {
+    U32 const v = a[i];
+    size_t j = i;
+    while (j > 0 && COVER_lessFrom(ctx, v, a[j - 1], lvl)) {
+      a[j] = a[j - 1];
+      --j;
+    }
+    a[j] = v;
   }
-  return result;
 }
 
 /**
- * Abstract away divergence of qsort_r() parameters.
- * Hopefully when C11 become the norm, we will be able
- * to clean it up.
+ * Every dmer in this range is identical, so only ascending position matters.
+ * Heapsort keeps this O(n log n) with no allocation.
  */
+static void COVER_siftByPos(U32 *a, size_t root, size_t n)
+{
+  for (;;) {
+    size_t child = 2 * root + 1;
+    if (child >= n) break;
+    if (child + 1 < n && a[child] < a[child + 1]) ++child;
+    if (a[root] >= a[child]) break;
+    { U32 const t = a[root]; a[root] = a[child]; a[child] = t; }
+    root = child;
+  }
+}
+
+static void COVER_sortByPos(U32 *a, size_t n)
+{
+  size_t i;
+  if (n < 2) return;
+  for (i = n / 2; i > 0; --i) COVER_siftByPos(a, i - 1, n);
+  for (i = n; i > 1; --i) {
+    U32 const t = a[0]; a[0] = a[i - 1]; a[i - 1] = t;
+    COVER_siftByPos(a, 0, i - 1);
+  }
+}
+
+static BYTE COVER_med3(BYTE x, BYTE y, BYTE z)
+{
+  if (x < y) { if (y < z) return y; return (x < z) ? z : x; }
+  if (x < z) return x;
+  return (y < z) ? z : y;
+}
+
+/**
+ * Sorts the partial suffix array with a multi-key quicksort (Bentley &
+ * Sedgewick): partition on a single dmer byte and recurse into the equal
+ * bucket one byte deeper, so a byte proven equal is never examined again.
+ * That matters here because dmers are heavily duplicated, and because a
+ * comparison sort restarts every comparison at byte 0.
+ *
+ * Elements are ordered by dmer, then by position in the input.
+ * COVER_group() depends on the second part, and positions are unique, so no
+ * two elements compare equal.
+ *
+ * In-place and allocation-free, and the comparison is inlined rather than
+ * reached through a function pointer.
+ */
+static void COVER_mkqSort(const COVER_ctx_t *ctx, U32 *a, size_t n, unsigned lvl)
+{
+  const BYTE *const samples = ctx->samples;
+  unsigned const d = ctx->d;
+  for (;;) {
+    size_t lt, gt, i, nl, ne, ng, off;
+    BYTE pv;
+    if (n <= 1) return;
+    if (lvl >= d) { COVER_sortByPos(a, n); return; }
+    if (n <= COVER_ISORT_CUTOFF) { COVER_insertionSort(ctx, a, n, lvl); return; }
+    /* COVER_cmp8() compares a masked little-endian U64, which makes byte d-1
+     * the most significant; COVER_cmp() uses memcmp(), which makes byte 0 the
+     * most significant. Walking bytes in the same order reproduces each
+     * comparator's ordering exactly. MEM_readLE64() byte-swaps on big-endian
+     * hosts, so this holds on every architecture.
+     * Hoisted out of the loop below: it depends only on d and lvl. */
+    off = (d <= 8) ? (size_t)(d - 1 - lvl) : (size_t)lvl;
+    pv = COVER_med3(samples[a[0] + off], samples[a[n / 2] + off],
+                    samples[a[n - 1] + off]);
+    lt = 0; gt = n; i = 0;
+    while (i < gt) {
+      BYTE const c = samples[a[i] + off];
+      if (c < pv) {
+        U32 const t = a[i]; a[i] = a[lt]; a[lt] = t; ++lt; ++i;
+      } else if (c > pv) {
+        --gt; { U32 const t = a[i]; a[i] = a[gt]; a[gt] = t; }
+      } else {
+        ++i;
+      }
+    }
+    nl = lt; ne = gt - lt; ng = n - gt;
+    /* Recurse into the two smaller spans and loop on the largest. If L is the
+     * largest and A is either other span, A <= L and A + L <= n, so A <= n/2:
+     * recursion depth is bounded by log2(n) whatever d or the data look like. */
+    if (ne >= nl && ne >= ng) {
+      if (nl) COVER_mkqSort(ctx, a, nl, lvl);
+      if (ng) COVER_mkqSort(ctx, a + gt, ng, lvl);
+      a += lt; n = ne; ++lvl;
+    } else if (nl >= ng) {
+      if (ne) COVER_mkqSort(ctx, a + lt, ne, lvl + 1);
+      if (ng) COVER_mkqSort(ctx, a + gt, ng, lvl);
+      n = nl;
+    } else {
+      if (ne) COVER_mkqSort(ctx, a + lt, ne, lvl + 1);
+      if (nl) COVER_mkqSort(ctx, a, nl, lvl);
+      a += gt; n = ng;
+    }
+  }
+}
+
 static void stableSort(COVER_ctx_t *ctx)
 {
-    DEBUG_STATIC_ASSERT(ZDICT_QSORT_MIN <= ZDICT_QSORT && ZDICT_QSORT <= ZDICT_QSORT_MAX);
-#if (ZDICT_QSORT == ZDICT_QSORT_APPLE)
-    qsort_r(ctx->suffix, ctx->suffixSize, sizeof(U32),
-            ctx,
-            (ctx->d <= 8 ? &COVER_strict_cmp8 : &COVER_strict_cmp));
-#elif (ZDICT_QSORT == ZDICT_QSORT_GNU)
-    qsort_r(ctx->suffix, ctx->suffixSize, sizeof(U32),
-            (ctx->d <= 8 ? &COVER_strict_cmp8 : &COVER_strict_cmp),
-            ctx);
-#elif (ZDICT_QSORT == ZDICT_QSORT_MSVC)
-    qsort_s(ctx->suffix, ctx->suffixSize, sizeof(U32),
-            (ctx->d <= 8 ? &COVER_strict_cmp8 : &COVER_strict_cmp),
-            ctx);
-#elif (ZDICT_QSORT == ZDICT_QSORT_C11)
-    qsort_s(ctx->suffix, ctx->suffixSize, sizeof(U32),
-            (ctx->d <= 8 ? &COVER_strict_cmp8 : &COVER_strict_cmp),
-            ctx);
-#else /* C90 fallback.*/
-    g_coverCtx = ctx;
-    /* TODO(cavalcanti): implement a reentrant qsort() when _r is not available. */
-    qsort(ctx->suffix, ctx->suffixSize, sizeof(U32),
-          (ctx->d <= 8 ? &COVER_strict_cmp8 : &COVER_strict_cmp));
-#endif
+  COVER_mkqSort(ctx, ctx->suffix, ctx->suffixSize, 0);
 }
 
 /**
@@ -636,12 +691,23 @@ static size_t COVER_ctx_init(COVER_ctx_t *ctx, const void *samplesBuffer,
   const unsigned nbTestSamples = splitPoint < 1.0 ? nbSamples - nbTrainSamples : nbSamples;
   const size_t trainingSamplesSize = splitPoint < 1.0 ? COVER_sum(samplesSizes, nbTrainSamples) : totalSamplesSize;
   const size_t testSamplesSize = splitPoint < 1.0 ? COVER_sum(samplesSizes + nbTrainSamples, nbTestSamples) : totalSamplesSize;
+  const size_t readLength = MAX(d, sizeof(U64));
   ctx->displayLevel = displayLevel;
   /* Checks */
-  if (totalSamplesSize < MAX(d, sizeof(U64)) ||
+  if (totalSamplesSize < readLength ||
       totalSamplesSize >= (size_t)COVER_MAX_SAMPLES_SIZE) {
     DISPLAYLEVEL(1, "Total samples size is too large (%u MB), maximum size is %u MB\n",
                  (unsigned)(totalSamplesSize>>20), (COVER_MAX_SAMPLES_SIZE >> 20));
+    return ERROR(srcSize_wrong);
+  }
+  /* The training set must be large enough for the partial suffix array, whose
+   * size is `trainingSamplesSize - MAX(d, sizeof(U64)) + 1`. When splitPoint
+   * < 1.0 the training set is a subset of the corpus, so it can be smaller
+   * than the total even after the check above. Guard against the size_t
+   * subtraction underflowing into a huge allocation. */
+  if (trainingSamplesSize < MAX(d, sizeof(U64))) {
+    DISPLAYLEVEL(1, "Training samples size is too small (%u), minimum size is %u\n",
+                 (unsigned)trainingSamplesSize, (unsigned)MAX(d, sizeof(U64)));
     return ERROR(srcSize_wrong);
   }
   /* Check if there are at least 5 training samples */
@@ -666,7 +732,7 @@ static size_t COVER_ctx_init(COVER_ctx_t *ctx, const void *samplesBuffer,
   ctx->nbTrainSamples = nbTrainSamples;
   ctx->nbTestSamples = nbTestSamples;
   /* Partial suffix array */
-  ctx->suffixSize = trainingSamplesSize - MAX(d, sizeof(U64)) + 1;
+  ctx->suffixSize = trainingSamplesSize - readLength + 1;
   ctx->suffix = (U32 *)malloc(ctx->suffixSize * sizeof(U32));
   /* Maps index to the dmerID */
   ctx->dmerAt = (U32 *)malloc(ctx->suffixSize * sizeof(U32));
@@ -692,7 +758,7 @@ static size_t COVER_ctx_init(COVER_ctx_t *ctx, const void *samplesBuffer,
   {
     /* suffix is a partial suffix array.
      * It only sorts suffixes by their first parameters.d bytes.
-     * The sort is stable, so each dmer group is sorted by position in input.
+     * Ties are broken by position, so each group is sorted by input position.
      */
     U32 i;
     for (i = 0; i < ctx->suffixSize; ++i) {
@@ -1052,6 +1118,8 @@ COVER_dictSelection_t COVER_selectDict(BYTE* customDictContent, size_t dictBuffe
 
   size_t largestDict = 0;
   size_t largestCompressed = 0;
+  size_t candidateContentSize = 0;
+  size_t candidateDict = 0;
   BYTE* customDictContentEnd = customDictContent + dictContentSize;
 
   BYTE* largestDictbuffer = (BYTE*)malloc(dictBufferCapacity);
@@ -1066,20 +1134,20 @@ COVER_dictSelection_t COVER_selectDict(BYTE* customDictContent, size_t dictBuffe
 
   /* Initial dictionary size and compressed size */
   memcpy(largestDictbuffer, customDictContent, dictContentSize);
-  dictContentSize = ZDICT_finalizeDictionary(
+  largestDict = ZDICT_finalizeDictionary(
     largestDictbuffer, dictBufferCapacity, customDictContent, dictContentSize,
     samplesBuffer, samplesSizes, nbFinalizeSamples, params.zParams);
 
-  if (ZDICT_isError(dictContentSize)) {
+  if (ZDICT_isError(largestDict)) {
     free(largestDictbuffer);
     free(candidateDictBuffer);
-    return COVER_dictSelectionError(dictContentSize);
+    return COVER_dictSelectionError(largestDict);
   }
 
   totalCompressedSize = COVER_checkTotalCompressedSize(params, samplesSizes,
                                                        samplesBuffer, offsets,
                                                        nbCheckSamples, nbSamples,
-                                                       largestDictbuffer, dictContentSize);
+                                                       largestDictbuffer, largestDict);
 
   if (ZSTD_isError(totalCompressedSize)) {
     free(largestDictbuffer);
@@ -1089,31 +1157,29 @@ COVER_dictSelection_t COVER_selectDict(BYTE* customDictContent, size_t dictBuffe
 
   if (params.shrinkDict == 0) {
     free(candidateDictBuffer);
-    return setDictSelection(largestDictbuffer, dictContentSize, totalCompressedSize);
+    return setDictSelection(largestDictbuffer, largestDict, totalCompressedSize);
   }
 
-  largestDict = dictContentSize;
   largestCompressed = totalCompressedSize;
-  dictContentSize = ZDICT_DICTSIZE_MIN;
+  candidateContentSize = ZDICT_DICTSIZE_MIN;
 
-  /* Largest dict is initially at least ZDICT_DICTSIZE_MIN */
-  while (dictContentSize < largestDict) {
+  while (candidateContentSize < dictContentSize) {
     memcpy(candidateDictBuffer, largestDictbuffer, largestDict);
-    dictContentSize = ZDICT_finalizeDictionary(
-      candidateDictBuffer, dictBufferCapacity, customDictContentEnd - dictContentSize, dictContentSize,
+    candidateDict = ZDICT_finalizeDictionary(
+      candidateDictBuffer, dictBufferCapacity, customDictContentEnd - candidateContentSize, candidateContentSize,
       samplesBuffer, samplesSizes, nbFinalizeSamples, params.zParams);
 
-    if (ZDICT_isError(dictContentSize)) {
+    if (ZDICT_isError(candidateDict)) {
       free(largestDictbuffer);
       free(candidateDictBuffer);
-      return COVER_dictSelectionError(dictContentSize);
+      return COVER_dictSelectionError(candidateDict);
 
     }
 
     totalCompressedSize = COVER_checkTotalCompressedSize(params, samplesSizes,
                                                          samplesBuffer, offsets,
                                                          nbCheckSamples, nbSamples,
-                                                         candidateDictBuffer, dictContentSize);
+                                                         candidateDictBuffer, candidateDict);
 
     if (ZSTD_isError(totalCompressedSize)) {
       free(largestDictbuffer);
@@ -1123,14 +1189,13 @@ COVER_dictSelection_t COVER_selectDict(BYTE* customDictContent, size_t dictBuffe
 
     if ((double)totalCompressedSize <= (double)largestCompressed * regressionTolerance) {
       free(largestDictbuffer);
-      return setDictSelection( candidateDictBuffer, dictContentSize, totalCompressedSize );
+      return setDictSelection( candidateDictBuffer, candidateDict, totalCompressedSize );
     }
-    dictContentSize *= 2;
+    candidateContentSize *= 2;
   }
-  dictContentSize = largestDict;
   totalCompressedSize = largestCompressed;
   free(candidateDictBuffer);
-  return setDictSelection( largestDictbuffer, dictContentSize, totalCompressedSize );
+  return setDictSelection( largestDictbuffer, largestDict, totalCompressedSize );
 }
 
 /**

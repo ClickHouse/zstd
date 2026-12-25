@@ -41,6 +41,9 @@
 #include "util.h"
 #include "timefn.h"       /* UTIL_time_t, UTIL_clockSpanMicro, UTIL_getTime */
 #include "external_matchfinder.h"   /* zstreamSequenceProducer, EMF_testCase */
+#ifndef ZSTD_NO_TRACE
+#  include "zstd_trace.h"
+#endif
 
 /*-************************************
  *  Constants
@@ -74,6 +77,26 @@ static UTIL_time_t g_displayClock = UTIL_TIME_INITIALIZER;
             if (g_displayLevel>=4) fflush(stderr); } }
 
 static U64 g_clockTime = 0;
+
+#if defined(ZSTD_TRACE) && ZSTD_TRACE
+/* Only record traces for the context used by the frame-completion tests. */
+static ZSTD_DCtx const* g_frameEndTraceDCtx;
+static unsigned g_frameEndTraceCount;
+static ZSTD_Trace g_frameEndTrace;
+
+ZSTD_TraceCtx ZSTD_trace_decompress_begin(ZSTD_DCtx const* dctx)
+{
+    return dctx == g_frameEndTraceDCtx;
+}
+
+void ZSTD_trace_decompress_end(ZSTD_TraceCtx ctx, ZSTD_Trace const* trace)
+{
+    if (ctx) {
+        ++g_frameEndTraceCount;
+        g_frameEndTrace = *trace;
+    }
+}
+#endif
 
 
 /*-*******************************************************
@@ -258,6 +281,403 @@ static U32 badParameters(ZSTD_CCtx* zc, ZSTD_parameters const savedParams)
     CHECK_RET(8, params.fParams.contentSizeFlag != savedParams.fParams.contentSizeFlag, "contentSizeFlag");
     CHECK_RET(9, params.fParams.noDictIDFlag != savedParams.fParams.noDictIDFlag, "noDictIDFlag");
     return 0;
+}
+
+/* Exercise the same small frame through all frame-decompression entry points.
+ * Byte-at-a-time input prevents decompressStream() taking its one-shot shortcut. */
+static int FUZ_checkFrameCompletion(U32 seed, int testNb,
+                                   const BYTE* frame, size_t frameSize,
+                                   ZSTD_ErrorCode expectedError, int ignoreChecksum)
+{
+    ZSTD_DCtx* const dctx = ZSTD_createDCtx();
+    BYTE out[16];
+    int api;
+    int result = 1;
+    CHECK(dctx == NULL, "memory allocation failure");
+
+    for (api = 0; api < 6; ++api) {
+        size_t r = 0;
+        size_t consumed = 0;
+        size_t produced = 0;
+        /* Buffered streaming can exhaust its FCS-sized internal output buffer
+         * before reaching the final size check. Stable-output streaming below
+         * has enough room and must reach corruption_detected at frame end. */
+        ZSTD_ErrorCode const apiError = api == 3 && (frame[4] & 0x20) && frame[5] == 4
+                                      ? ZSTD_error_dstSize_tooSmall : expectedError;
+        CHECK_Z(ZSTD_DCtx_reset(dctx, ZSTD_reset_session_and_parameters));
+        CHECK_Z(ZSTD_DCtx_setParameter(dctx, ZSTD_d_forceIgnoreChecksum, ignoreChecksum));
+        if (api >= 4)
+            CHECK_Z(ZSTD_DCtx_setParameter(dctx, ZSTD_d_stableOutBuffer, 1));
+#if defined(ZSTD_TRACE) && ZSTD_TRACE
+        g_frameEndTraceDCtx = dctx;
+        g_frameEndTraceCount = 0;
+#endif
+        if (api == 0) {
+            r = ZSTD_decompressDCtx(dctx, out, sizeof(out), frame, frameSize);
+            if (!ZSTD_isError(r)) {
+                consumed = frameSize;
+                produced = r;
+            }
+        } else if (api == 1) {
+            CHECK_Z(ZSTD_decompressBegin(dctx));
+            while (ZSTD_nextSrcSizeToDecompress(dctx) != 0) {
+                size_t const needed = ZSTD_nextSrcSizeToDecompress(dctx);
+                CHECK(needed > frameSize - consumed, "truncated bufferless test frame");
+                r = ZSTD_decompressContinue(dctx, out + produced, sizeof(out) - produced,
+                                            frame + consumed, needed);
+                consumed += needed;
+                if (ZSTD_isError(r)) break;
+                produced += r;
+            }
+        } else {
+            ZSTD_inBuffer input = { frame, api == 2 || api == 4 ? frameSize : 0, 0 };
+            ZSTD_outBuffer output = { out, sizeof(out), 0 };
+            do {
+                size_t const oldInput = input.pos;
+                size_t const oldOutput = output.pos;
+                if (input.size < frameSize) ++input.size;
+                r = ZSTD_decompressStream(dctx, &output, &input);
+                CHECK(!ZSTD_isError(r) && r != 0 && input.size == frameSize
+                      && input.pos == oldInput && output.pos == oldOutput,
+                      "streaming made no progress");
+            } while (!ZSTD_isError(r) && r != 0);
+            consumed = input.pos;
+            produced = output.pos;
+        }
+        CHECK(ZSTD_getErrorCode(r) != apiError,
+              "API %d: expected %s, got %s", api,
+              ZSTD_getErrorString(apiError), ZSTD_getErrorName(r));
+        if (expectedError == ZSTD_error_no_error) {
+            CHECK(consumed != frameSize || produced != 5 || memcmp(out, "hello", 5) != 0,
+                  "API %d: incomplete or incorrect frame", api);
+        }
+#if defined(ZSTD_TRACE) && ZSTD_TRACE
+        CHECK(g_frameEndTraceCount != (unsigned)(expectedError == ZSTD_error_no_error),
+              "API %d: expected %u completed traces, got %u", api,
+              (unsigned)(expectedError == ZSTD_error_no_error), g_frameEndTraceCount);
+        if (g_frameEndTraceCount) {
+            int const streaming = api == 1 || api == 3 || api == 5
+                               || ((api == 2 || api == 4) && !(frame[4] & 0x20));
+            CHECK(g_frameEndTrace.version != ZSTD_VERSION_NUMBER
+                  || g_frameEndTrace.dctx != dctx
+                  || g_frameEndTrace.streaming != streaming
+                  || g_frameEndTrace.uncompressedSize != 5
+                  || g_frameEndTrace.compressedSize != frameSize,
+                  "API %d: incorrect frame-completion trace (compressed size %u, expected %u)",
+                  api, (unsigned)g_frameEndTrace.compressedSize, (unsigned)frameSize);
+        }
+#endif
+    }
+    result = 0;
+_output_error:
+#if defined(ZSTD_TRACE) && ZSTD_TRACE
+    g_frameEndTraceDCtx = NULL;
+#endif
+    ZSTD_freeDCtx(dctx);
+    return result;
+}
+
+static int FUZ_testFrameCompletion(U32 seed, int testNb)
+{
+    /* Two raw blocks decode to "hello". Each fits even when FCS is 4, so
+     * the overflow case reaches the frame-content-size check at frame end. */
+    static const BYTE prefix[] = {
+        0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x05,
+        0x10, 0, 0, 'h', 'e', 0x18, 0, 0, 'l', 'l', 'o'
+    };
+    static const struct {
+        BYTE tail[8];
+        size_t size;
+        int corrupt;
+    } cases[] = {
+        { { 0x01, 0, 0 },                         3, 0 }, /* empty last raw */
+        { { 0x03, 0, 0, 'x' },                    4, 0 }, /* empty last RLE */
+        { { 0x15, 0, 0, 0, 0 },                  5, 0 }, /* valid empty compressed */
+        { { 0x00, 0, 0, 0x01, 0, 0 },            6, 0 }, /* empty non-last raw */
+        { { 0x02, 0, 0, 'x', 0x01, 0, 0 },       7, 0 }, /* empty non-last RLE */
+        { { 0x14, 0, 0, 0, 0, 0x01, 0, 0 },     8, 0 }, /* empty non-last compressed */
+        { { 0x05, 0, 0 },                         3, 1 }, /* missing compressed payload */
+        { { 0x04, 0, 0, 0x01, 0, 0 },            6, 1 }, /* same, non-last */
+        { { 0x0d, 0, 0, 0 },                      4, 1 }, /* truncated compressed payload */
+    };
+    size_t i;
+    int contentSize;
+    int checksum;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        /* 3 selects unknown FCS; 4 and 6 mismatch the actual size of 5. */
+        for (contentSize = 3; contentSize <= 6; ++contentSize) {
+            /* No checksum, valid checksum, corrupt checksum, or ignore it. */
+            for (checksum = 0; checksum < 4; ++checksum) {
+                BYTE frame[32];
+                size_t frameSize = sizeof(prefix) + cases[i].size;
+                ZSTD_ErrorCode expectedError = ZSTD_error_no_error;
+                memcpy(frame, prefix, sizeof(prefix));
+                frame[4] = (BYTE)((contentSize == 3 ? 0 : 0x20) | (checksum ? 4 : 0));
+                frame[5] = (BYTE)(contentSize == 3 ? 0 : contentSize);
+                memcpy(frame + sizeof(prefix), cases[i].tail, cases[i].size);
+                if (checksum) {
+                    U32 const hash = (U32)XXH64("hello", 5, 0);
+                    MEM_writeLE32(frame + frameSize, hash ^ (U32)(checksum >= 2));
+                    frameSize += 4;
+                }
+                if (cases[i].corrupt || contentSize == 4 || contentSize == 6)
+                    expectedError = ZSTD_error_corruption_detected;
+                else if (checksum == 2)
+                    expectedError = ZSTD_error_checksum_wrong;
+                CHECK(FUZ_checkFrameCompletion(seed, testNb, frame, frameSize,
+                                                expectedError, checksum == 3),
+                      "frame completion: case %u, FCS %d, checksum %d",
+                      (unsigned)i, contentSize == 3 ? 0 : contentSize, checksum);
+            }
+        }
+    }
+    return 0;
+_output_error:
+    return 1;
+}
+
+/* Compress @src with @pledgedSrcSize declared up-front, streaming the input so
+ * that a first ZSTD_e_end call doesn't auto-determine pledgedSrcSize instead.
+ * @return : the first error encountered, or 0, with *cSizePtr set. */
+static size_t FUZ_compressWithPledgedSrcSize(ZSTD_CCtx* cctx,
+                                             void* dst, size_t dstCapacity,
+                                       const void* src, size_t srcSize,
+                                             unsigned long long pledgedSrcSize,
+                                             size_t* cSizePtr)
+{
+    ZSTD_outBuffer out = { dst, dstCapacity, 0 };
+    ZSTD_inBuffer in = { src, srcSize, 0 };
+    size_t r = ZSTD_CCtx_reset(cctx, ZSTD_reset_session_only);
+    if (!ZSTD_isError(r)) r = ZSTD_CCtx_setPledgedSrcSize(cctx, pledgedSrcSize);
+    while ((in.pos < in.size) && !ZSTD_isError(r))
+        r = ZSTD_compressStream2(cctx, &out, &in, ZSTD_e_continue);
+    do {
+        if (ZSTD_isError(r)) break;
+        r = ZSTD_compressStream2(cctx, &out, &in, ZSTD_e_end);
+    } while (r != 0);
+    *cSizePtr = out.pos;
+    return r;
+}
+
+/* A single-segment frame's window is its content size, here 64 or 68 bytes.
+ * The template is a non-last RLE block of 64 'A', then a compressed block
+ * whose only sequence is a 4-byte match at offset 125 into a 64-byte
+ * dictionary. At 68 bytes the dictionary is still available when that block
+ * starts. At 64 the decoder has reached Window_Size and must have dropped
+ * it, so the same match is corruption. */
+static int FUZ_testSmallWindowStreaming(U32 seed, int testNb)
+{
+    /* Unknown content size, a 1 KB window, and a last RLE block of 1024 'B'. */
+    static const BYTE primeFrame[] = {
+        0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x00, 0x03, 0x20, 0x00, 'B'
+    };
+    static const BYTE frameTemplate[] = {
+        0x28, 0xb5, 0x2f, 0xfd, 0x20, 64,    /* single segment, content size */
+        0x02, 0x02, 0x00, 'A',               /* non-last RLE block, 64 bytes */
+        0x3c, 0x00, 0x00, 0x00, 0x01, 0x54, 0x00, 0x07, 0x01, 0x80
+    };
+    BYTE dictionary[64];
+    BYTE outputBuffer[1024];
+    ZSTD_DCtx* const dctx = ZSTD_createDCtx();
+    int valid;
+    size_t i;
+    CHECK(dctx == NULL, "memory allocation failure");
+    for (i = 0; i < sizeof(dictionary); ++i) dictionary[i] = (BYTE)('a' + i % 26);
+    CHECK_Z( ZSTD_DCtx_loadDictionary_byReference(dctx, dictionary, sizeof(dictionary)) );
+
+    /* Prime the context with the larger buffers. A fresh ring for the corrupt
+     * frame would be exactly 64 bytes, so its extra block would fail for lack
+     * of output space instead of for reaching into the dropped dictionary. */
+    {   ZSTD_inBuffer in = { primeFrame, sizeof(primeFrame), 0 };
+        ZSTD_outBuffer out = { outputBuffer, sizeof(outputBuffer), 0 };
+        CHECK(ZSTD_decompressStream(dctx, &out, &in) != 0 || out.pos != sizeof(outputBuffer),
+              "small window: priming frame");
+    }
+
+    for (valid = 1; valid >= 0; --valid) {
+        BYTE frame[sizeof(frameTemplate)];
+        ZSTD_inBuffer in = { frame, 5, 0 };
+        ZSTD_outBuffer out = { outputBuffer, sizeof(outputBuffer), 0 };
+        size_t r;
+        memcpy(frame, frameTemplate, sizeof(frame));
+        if (valid) {
+            frame[5] = 68;
+            frame[10] = 0x3d;   /* the match block is also the last block */
+        }
+        /* Split the header to avoid the one-shot shortcut, and stop at the
+         * match block: an ending block would also reject the corrupt frame,
+         * but only for its length. */
+        CHECK_Z( ZSTD_decompressStream(dctx, &out, &in) );
+        in.size = 10;
+        CHECK_Z( ZSTD_decompressStream(dctx, &out, &in) );
+        CHECK(out.pos != 64, "small window: first block produced %u bytes", (unsigned)out.pos);
+        in.size = sizeof(frame);
+        r = ZSTD_decompressStream(dctx, &out, &in);
+        if (valid) {
+            CHECK(r != 0 || out.pos != 68 || memcmp(outputBuffer + 64, "defg", 4) != 0,
+                  "small window: dictionary match failed: %s", ZSTD_getErrorName(r));
+        } else {
+            CHECK(ZSTD_getErrorCode(r) != ZSTD_error_corruption_detected,
+                  "small window: dictionary match at Window_Size gave %s, with %u bytes out",
+                  ZSTD_getErrorName(r), (unsigned)out.pos);
+        }
+    }
+    ZSTD_freeDCtx(dctx);
+    return 0;
+_output_error:
+    ZSTD_freeDCtx(dctx);
+    return 1;
+}
+
+/* NULL with size zero is how a caller says it has nothing this time, on
+ * either side, so the streaming driver must take a frame to completion
+ * through such calls. A stable output
+ * buffer of size zero carries no identity either: a different empty buffer
+ * may drive the frame, but the size must still stay at zero, so no sequence
+ * of empty buffers can switch the real output buffer mid-frame. */
+static int FUZ_testEmptyStreamingBuffers(U32 seed, int testNb)
+{
+    ZSTD_DCtx* const dctx = ZSTD_createDCtx();
+    BYTE data[256];
+    BYTE decoded[sizeof(data)];
+    BYTE decoded2[sizeof(data)];
+    BYTE emptyFrame[64];
+    BYTE skippable[128];
+    BYTE compressed[512];
+    size_t emptySize, skippableSize, cSize;
+    int result = 1;
+    int k;
+    CHECK(dctx == NULL, "memory allocation failure");
+    memset(data, 'a', sizeof(data));
+    CHECK_Z(emptySize = ZSTD_compress(emptyFrame, sizeof(emptyFrame), NULL, 0, 1));
+    CHECK_Z(skippableSize = ZSTD_writeSkippableFrame(skippable, sizeof(skippable), data, 64, 0));
+    CHECK_Z(cSize = ZSTD_compress(compressed, sizeof(compressed), data, sizeof(data), 1));
+
+    /* Buffered mode: NULL input and output at init, in the middle of the
+     * header, while reading and loading a block, and while the internal
+     * buffer can't flush. A real drain then regenerates the data, and an
+     * empty frame in one call takes the single-pass shortcut. */
+    {   ZSTD_outBuffer out = { NULL, 0, 0 };
+        ZSTD_inBuffer in = { NULL, 0, 0 };
+        ZSTD_inBuffer emptyIn = { NULL, 0, 0 };
+        size_t r = ZSTD_decompressStream(dctx, &out, &in);
+        CHECK_Z(r);
+        CHECK(r == 0, "empty input can't complete a frame");
+        in.src = compressed; in.size = 1; in.pos = 0;
+        CHECK_Z(ZSTD_decompressStream(dctx, &out, &in));
+        CHECK_Z(ZSTD_decompressStream(dctx, &out, &emptyIn));
+        in.size = ZSTD_frameHeaderSize(compressed, cSize);
+        CHECK_Z(ZSTD_decompressStream(dctx, &out, &in));
+        CHECK_Z(ZSTD_decompressStream(dctx, &out, &emptyIn));
+        in.size = cSize / 2;
+        CHECK_Z(ZSTD_decompressStream(dctx, &out, &in));
+        CHECK_Z(ZSTD_decompressStream(dctx, &out, &emptyIn));
+        in.size = cSize;
+        CHECK_Z(ZSTD_decompressStream(dctx, &out, &in));
+        CHECK_Z(ZSTD_decompressStream(dctx, &out, &emptyIn));
+        out.dst = decoded; out.size = sizeof(decoded); out.pos = 0;
+        r = ZSTD_decompressStream(dctx, &out, &in);
+        CHECK_Z(r);
+        CHECK(r != 0 || in.pos != cSize || out.pos != sizeof(data)
+              || memcmp(decoded, data, sizeof(data)) != 0, "drain must regenerate the data");
+        out.dst = NULL; out.size = 0; out.pos = 0;
+        in.src = emptyFrame; in.size = emptySize; in.pos = 0;
+        r = ZSTD_decompressStream(dctx, &out, &in);
+        CHECK_Z(r);
+        CHECK(r != 0 || in.pos != emptySize || out.pos != 0, "empty frame must complete");
+    }
+
+    /* Stable mode: the first call records an empty output buffer and finds
+     * the header incomplete. A different empty buffer must then drive the
+     * empty frame to completion, whether the recorded buffer was real or
+     * NULL. The completed frame also leaves the context in zdss_init, so
+     * the next frame may use a real stable buffer again. */
+    {   void* const first[2]  = { decoded, NULL };
+        void* const second[2] = { NULL, decoded + sizeof(decoded) };
+        for (k = 0; k < 2; ++k) {
+            ZSTD_outBuffer out = { first[k], 0, 0 };
+            ZSTD_inBuffer in = { emptyFrame, 1, 0 };
+            size_t r;
+            CHECK_Z(ZSTD_DCtx_reset(dctx, ZSTD_reset_session_and_parameters));
+            CHECK_Z(ZSTD_DCtx_setParameter(dctx, ZSTD_d_stableOutBuffer, 1));
+            CHECK_Z(ZSTD_decompressStream(dctx, &out, &in));
+            out.dst = second[k];
+            in.size = emptySize;
+            r = ZSTD_decompressStream(dctx, &out, &in);
+            CHECK_Z(r);
+            CHECK(r != 0 || in.pos != emptySize || out.pos != 0,
+                  "case %d: different empty stable buffer must complete the frame", k);
+        }
+        {   ZSTD_outBuffer out = { decoded, sizeof(decoded), 0 };
+            ZSTD_inBuffer in = { compressed, cSize, 0 };
+            size_t const r = ZSTD_decompressStream(dctx, &out, &in);
+            CHECK_Z(r);
+            CHECK(r != 0 || out.pos != sizeof(data)
+                  || memcmp(decoded, data, sizeof(data)) != 0, "next frame must decode normally");
+        }
+    }
+
+    /* Stable mode, past the header: a skippable frame lets empty buffers
+     * change between calls that reach the end of the driver, where the
+     * recorded buffer is overwritten. The recorded size is still zero, so
+     * a nonzero buffer must fail afterwards, even at the very pointer the
+     * last empty buffer named. */
+    for (k = 0; k < 2; ++k) {
+        ZSTD_outBuffer out = { decoded, 0, 0 };
+        ZSTD_inBuffer in = { skippable, 20, 0 };
+        size_t r;
+        CHECK_Z(ZSTD_DCtx_reset(dctx, ZSTD_reset_session_and_parameters));
+        CHECK_Z(ZSTD_DCtx_setParameter(dctx, ZSTD_d_stableOutBuffer, 1));
+        CHECK_Z(ZSTD_decompressStream(dctx, &out, &in));
+        out.dst = decoded2; in.size = 40;
+        CHECK_Z(ZSTD_decompressStream(dctx, &out, &in));
+        in.size = skippableSize;
+        if (k == 0) {
+            out.dst = NULL;
+            r = ZSTD_decompressStream(dctx, &out, &in);
+            CHECK_Z(r);
+            CHECK(r != 0 || in.pos != skippableSize, "skippable frame must complete");
+        } else {
+            out.size = sizeof(decoded2);
+            r = ZSTD_decompressStream(dctx, &out, &in);
+            CHECK(ZSTD_getErrorCode(r) != ZSTD_error_dstBuffer_wrong,
+                  "empty buffers must not switch the output, got %s",
+                  ZSTD_getErrorName(r));
+        }
+    }
+
+    /* Stable mode with no shortcut to take: an unknown content size sends
+     * a compressed block with no literals and no sequences straight to
+     * sequence decoding with a NULL destination. */
+    CHECK_Z(ZSTD_DCtx_reset(dctx, ZSTD_reset_session_and_parameters));
+    CHECK_Z(ZSTD_DCtx_setParameter(dctx, ZSTD_d_stableOutBuffer, 1));
+    {   static const BYTE unknownEmpty[] = { 0x28, 0xB5, 0x2F, 0xFD, 0, 0,
+                                             0x15, 0, 0, 0, 0 };
+        ZSTD_outBuffer out = { NULL, 0, 0 };
+        ZSTD_inBuffer in = { unknownEmpty, sizeof(unknownEmpty), 0 };
+        size_t const r = ZSTD_decompressStream(dctx, &out, &in);
+        CHECK_Z(r);
+        CHECK(r != 0 || in.pos != sizeof(unknownEmpty) || out.pos != 0,
+              "unknown-size empty frame must complete");
+    }
+
+    /* A different dst still fails when the recorded size isn't zero. */
+    CHECK_Z(ZSTD_DCtx_reset(dctx, ZSTD_reset_session_and_parameters));
+    CHECK_Z(ZSTD_DCtx_setParameter(dctx, ZSTD_d_stableOutBuffer, 1));
+    {   ZSTD_outBuffer out = { decoded, sizeof(decoded), 0 };
+        ZSTD_inBuffer in = { compressed, 1, 0 };
+        size_t r;
+        CHECK_Z(ZSTD_decompressStream(dctx, &out, &in));
+        out.dst = decoded2; in.size = cSize;
+        r = ZSTD_decompressStream(dctx, &out, &in);
+        CHECK(ZSTD_getErrorCode(r) != ZSTD_error_dstBuffer_wrong,
+              "nonzero stable buffer must keep its identity, got %s",
+              ZSTD_getErrorName(r));
+    }
+    result = 0;
+_output_error:
+    ZSTD_freeDCtx(dctx);
+    return result;
 }
 
 static int basicUnitTests(U32 seed, double compressibility, int bigTests)
@@ -869,6 +1289,10 @@ static int basicUnitTests(U32 seed, double compressibility, int bigTests)
         ZSTD_freeDCtx(dctx);
     }
 
+    DISPLAYLEVEL(3, "test%3i : ZSTD_decompressStream() empty buffers : ", testNb++);
+    CHECK(FUZ_testEmptyStreamingBuffers(seed, testNb - 1), "empty streaming buffer tests failed");
+    DISPLAYLEVEL(3, "OK \n");
+
     /* Compression with ZSTD_c_stable{In,Out}Buffer */
     {   ZSTD_CCtx* const cctx = ZSTD_createCCtx();
         ZSTD_inBuffer in;
@@ -1043,6 +1467,107 @@ static int basicUnitTests(U32 seed, double compressibility, int bigTests)
         }
         DISPLAYLEVEL(3, "OK \n");
 
+        DISPLAYLEVEL(3, "test%3i : ZSTD_c_stableInBuffer : a new session ignores input pending in the abandoned frame : ", testNb++);
+        {   ZSTD_CCtx* const cctx2 = ZSTD_createCCtx();
+            const char* const src2 = (const char*)CNBuffer + 1 MB;
+            size_t const srcSize2 = 50 KB;
+            int pendingCase;
+            assert(cctx2 != NULL);
+            /* 0: pending before initialization, 1: pending within a frame,
+             * 2: multi-threaded, 3: new session started by ZSTD_compress2() */
+            for (pendingCase = 0; pendingCase < 4; pendingCase++) {
+                ZSTD_inBuffer inBuf;
+                ZSTD_outBuffer outBuf;
+                size_t frameSize;
+                inBuf.src = CNBuffer;
+                inBuf.size = (pendingCase == 1) ? 200 KB : 1 KB;
+                inBuf.pos = 0;
+                outBuf.dst = compressedBuffer;
+                outBuf.size = compressedBufferSize;
+                outBuf.pos = 0;
+                CHECK_Z( ZSTD_CCtx_reset(cctx2, ZSTD_reset_session_and_parameters) );
+                CHECK_Z( ZSTD_CCtx_setParameter(cctx2, ZSTD_c_stableInBuffer, 1) );
+                if (pendingCase == 2) CHECK_Z( ZSTD_CCtx_setParameter(cctx2, ZSTD_c_nbWorkers, 2) );
+                CHECK_Z( ZSTD_compressStream2(cctx2, &outBuf, &inBuf, ZSTD_e_continue) );
+                if (pendingCase == 3) {
+                    frameSize = ZSTD_compress2(cctx2, compressedBuffer, compressedBufferSize, src2, srcSize2);
+                    CHECK_Z(frameSize);
+                } else {
+                    CHECK_Z( ZSTD_CCtx_reset(cctx2, ZSTD_reset_session_only) );
+                    inBuf.src = src2;
+                    inBuf.size = srcSize2;
+                    inBuf.pos = 0;
+                    outBuf.pos = 0;
+                    /* unknown size : keeps multi-threading enabled */
+                    if (pendingCase == 2) CHECK_Z( ZSTD_compressStream2(cctx2, &outBuf, &inBuf, ZSTD_e_flush) );
+                    CHECK(ZSTD_compressStream2(cctx2, &outBuf, &inBuf, ZSTD_e_end) != 0, "compression should be successful and fully flushed");
+                    frameSize = outBuf.pos;
+                }
+                {   size_t const decSize = ZSTD_decompress(decodedBuffer, CNBufferSize, compressedBuffer, frameSize);
+                    CHECK_Z(decSize);
+                    CHECK(decSize != srcSize2, "case %i : regenerated %u bytes, instead of %u", pendingCase, (unsigned)decSize, (unsigned)srcSize2);
+                    CHECK(memcmp(src2, decodedBuffer, srcSize2) != 0, "case %i : regenerated data different from original", pendingCase);
+            }   }
+            ZSTD_freeCCtx(cctx2);
+        }
+        DISPLAYLEVEL(3, "OK \n");
+
+        DISPLAYLEVEL(3, "test%3i : ZSTD_c_stableInBuffer : pending input is checked when compression starts : ", testNb++);
+        {   ZSTD_CCtx* const cctx2 = ZSTD_createCCtx();
+            int violation;
+            assert(cctx2 != NULL);
+            /* 0: different src pointer, 1: ZSTD_c_stableInBuffer disabled */
+            for (violation = 0; violation < 2; violation++) {
+                ZSTD_inBuffer inBuf;
+                ZSTD_outBuffer outBuf;
+                inBuf.src = CNBuffer;
+                inBuf.size = 1 KB;
+                inBuf.pos = 0;
+                outBuf.dst = compressedBuffer;
+                outBuf.size = compressedBufferSize;
+                outBuf.pos = 0;
+                CHECK_Z( ZSTD_CCtx_reset(cctx2, ZSTD_reset_session_and_parameters) );
+                CHECK_Z( ZSTD_CCtx_setParameter(cctx2, ZSTD_c_stableInBuffer, 1) );
+                CHECK_Z( ZSTD_compressStream2(cctx2, &outBuf, &inBuf, ZSTD_e_continue) );
+                if (violation == 0) {
+                    inBuf.src = (const char*)CNBuffer + 1 MB;
+                    inBuf.pos = 0;
+                } else {
+                    CHECK_Z( ZSTD_CCtx_setParameter(cctx2, ZSTD_c_stableInBuffer, 0) );
+                    inBuf.size = 2 KB;
+                }
+                {   size_t const ret = ZSTD_compressStream2(cctx2, &outBuf, &inBuf, ZSTD_e_end);
+                    CHECK(!ZSTD_isError(ret), "case %i : must error", violation);
+                    CHECK(!(ZSTD_getErrorCode(ret) == ZSTD_error_stabilityCondition_notRespected), "case %i : must be this error", violation);
+            }   }
+            ZSTD_freeCCtx(cctx2);
+        }
+        DISPLAYLEVEL(3, "OK \n");
+
+        DISPLAYLEVEL(3, "test%3i : ZSTD_c_stableInBuffer : ZSTD_endStream() on pending input, new context : ", testNb++);
+        {   ZSTD_CCtx* const cctx2 = ZSTD_createCCtx();
+            ZSTD_inBuffer inBuf;
+            ZSTD_outBuffer outBuf;
+            size_t const srcSize2 = 1 KB;
+            assert(cctx2 != NULL);
+            inBuf.src = CNBuffer;
+            inBuf.size = srcSize2;
+            inBuf.pos = 0;
+            outBuf.dst = compressedBuffer;
+            outBuf.size = compressedBufferSize;
+            outBuf.pos = 0;
+            CHECK_Z( ZSTD_CCtx_setParameter(cctx2, ZSTD_c_stableInBuffer, 1) );
+            CHECK_Z( ZSTD_compressStream2(cctx2, &outBuf, &inBuf, ZSTD_e_continue) );
+            CHECK(ZSTD_endStream(cctx2, &outBuf) != 0, "compression should be successful and fully flushed");
+            {   size_t const decSize = ZSTD_decompress(decodedBuffer, CNBufferSize, compressedBuffer, outBuf.pos);
+                CHECK_Z(decSize);
+                CHECK(decSize != srcSize2, "regenerated %u bytes, instead of %u", (unsigned)decSize, (unsigned)srcSize2);
+                CHECK(memcmp(CNBuffer, decodedBuffer, srcSize2) != 0, "regenerated data different from original");
+            }
+            ZSTD_freeCCtx(cctx2);
+        }
+        DISPLAYLEVEL(3, "OK \n");
+
         DISPLAYLEVEL(3, "test%3i : ZSTD_compressStream2() with ZSTD_c_stableOutBuffer only : ", testNb++);
         CHECK_Z(ZSTD_CCtx_reset(cctx, ZSTD_reset_session_and_parameters));
         CHECK_Z(ZSTD_CCtx_setParameter(cctx, ZSTD_c_checksumFlag, 1));
@@ -1149,6 +1674,42 @@ static int basicUnitTests(U32 seed, double compressibility, int bigTests)
       if (!ZSTD_isError(r)) goto _output_error;  /* must fail : frame requires > 100 bytes */
       DISPLAYLEVEL(3, "OK (%s)\n", ZSTD_getErrorName(r)); }
     ZSTD_DCtx_reset(zd, ZSTD_reset_session_and_parameters);   /* leave zd in good shape for next tests */
+
+    DISPLAYLEVEL(3, "test%3i : maxWindowSize applies to a whole frame in one call : ", testNb++);
+    {   /* Single_Segment_flag, Frame_Content_Size = Window_Size = 1025,
+         * one RLE block of 1025 'A' */
+        static const BYTE singleSegmentFrame[] = {
+            0x28, 0xb5, 0x2f, 0xfd, 0x60, 0x01, 0x03, 0x0b, 0x20, 0x00, 0x41
+        };
+        /* Window_Size = 2 GB (windowLog 31), Frame_Content_Size = 256,
+         * one RLE block of 256 'B' */
+        static const BYTE largeWindowFrame[] = {
+            0x28, 0xb5, 0x2f, 0xfd, 0x40, 0xa8, 0x00, 0x00, 0x03, 0x08, 0x00, 0x42
+        };
+        const BYTE* const frames[2] = { singleSegmentFrame, largeWindowFrame };
+        size_t const frameSizes[2] = { sizeof(singleSegmentFrame), sizeof(largeWindowFrame) };
+        int frameNb;
+        for (frameNb = 0; frameNb < 2; frameNb++) {
+            ZSTD_DCtx_reset(zd, ZSTD_reset_session_and_parameters);
+            CHECK_Z( ZSTD_DCtx_setParameter(zd, ZSTD_d_windowLogMax, 10) );  /* 1 KB */
+            outBuff.dst = decodedBuffer;
+            outBuff.size = CNBufferSize;   /* large enough for the whole frame */
+            outBuff.pos = 0;
+            inBuff.src = frames[frameNb];
+            inBuff.size = frameSizes[frameNb];
+            inBuff.pos = 0;
+            {   size_t const r = ZSTD_decompressStream(zd, &outBuff, &inBuff);
+                if (ZSTD_getErrorCode(r) != ZSTD_error_frameParameter_windowTooLarge)
+                    goto _output_error;
+            }
+        }
+        ZSTD_DCtx_reset(zd, ZSTD_reset_session_and_parameters);
+    }
+    DISPLAYLEVEL(3, "OK \n");
+
+    DISPLAYLEVEL(3, "test%3i : streaming window smaller than 1 KB : ", testNb++);
+    CHECK(FUZ_testSmallWindowStreaming(seed, testNb), "small-window streaming tests failed");
+    DISPLAYLEVEL(3, "OK \n");
 
     DISPLAYLEVEL(3, "test%3i : dictionary source size and level : ", testNb++);
     {   ZSTD_DCtx* const dctx = ZSTD_createDCtx();
@@ -1406,6 +1967,39 @@ static int basicUnitTests(U32 seed, double compressibility, int bigTests)
         DISPLAYLEVEL(3, "OK (%s)\n", ZSTD_getErrorName(r));
     }
 
+    DISPLAYLEVEL(3, "test%3i : prefix is dropped by session reset after a rejected frame header : ", testNb++);
+    {   BYTE const badHeader[6] = { 0x28, 0xB5, 0x2F, 0xFD, 0x08, 0x00 };  /* reserved bit set */
+        CHECK_Z( ZSTD_DCtx_refPrefix(zd, dictionary.start, dictionary.filled) );
+        outBuff.dst = decodedBuffer;
+        outBuff.size = CNBufferSize;
+        outBuff.pos = 0;
+        inBuff.src = badHeader;
+        inBuff.size = sizeof(badHeader);
+        inBuff.pos = 0;
+        if (!ZSTD_isError(ZSTD_decompressStream(zd, &outBuff, &inBuff))) goto _output_error;
+        CHECK_Z( ZSTD_DCtx_reset(zd, ZSTD_reset_session_only) );
+        outBuff.pos = 0;
+        inBuff.src = compressedBuffer;
+        inBuff.size = cSize;
+        inBuff.pos = 0;
+        if (!ZSTD_isError(ZSTD_decompressStream(zd, &outBuff, &inBuff))) goto _output_error;  /* prefix must be gone */
+        CHECK_Z( ZSTD_DCtx_reset(zd, ZSTD_reset_session_only) );
+    }
+    DISPLAYLEVEL(3, "OK \n");
+
+    DISPLAYLEVEL(3, "test%3i : prefix survives session reset before any input : ", testNb++);
+    CHECK_Z( ZSTD_DCtx_refPrefix(zd, dictionary.start, dictionary.filled) );
+    CHECK_Z( ZSTD_DCtx_reset(zd, ZSTD_reset_session_only) );
+    outBuff.dst = decodedBuffer;
+    outBuff.size = CNBufferSize;
+    outBuff.pos = 0;
+    inBuff.src = compressedBuffer;
+    inBuff.size = cSize;
+    inBuff.pos = 0;
+    CHECK_Z( ZSTD_decompressStream(zd, &outBuff, &inBuff) );
+    if (outBuff.pos != CNBufferSize) goto _output_error;  /* must regenerate whole input */
+    DISPLAYLEVEL(3, "OK \n");
+
     DISPLAYLEVEL(3, "test%3i : compress again with ZSTD_compressStream2 : ", testNb++);
     outBuff.dst = compressedBuffer;
     outBuff.size = compressedBufferSize;
@@ -1492,6 +2086,84 @@ static int basicUnitTests(U32 seed, double compressibility, int bigTests)
         if (compressedSize != outBuff.pos) goto _output_error;  /* must be a full valid frame */
     }
     DISPLAYLEVEL(3, "OK \n");
+
+    /* wrong pledgedSrcSize, multithreaded : the frame must span several jobs */
+    {   size_t const jobSize = 1 MB;
+        size_t const srcSize = 4 * jobSize;
+        assert(srcSize <= CNBufferSize);
+        CHECK_Z( ZSTD_CCtx_setParameter(mtctx, ZSTD_c_jobSize, (int)jobSize) );
+
+        DISPLAYLEVEL(3, "test%3i : too large srcSize with multiple threads : %u bytes : ", testNb++, (unsigned)srcSize);
+        {   size_t const r = FUZ_compressWithPledgedSrcSize(mtctx, compressedBuffer, compressedBufferSize, CNBuffer, srcSize, srcSize+1, &cSize);
+            if (ZSTD_getErrorCode(r) != ZSTD_error_srcSize_wrong) goto _output_error;   /* must fail : wrong srcSize */
+            if (!ZSTD_isError(ZSTD_findFrameCompressedSize(compressedBuffer, cSize))) goto _output_error;   /* must not emit a complete frame */
+            DISPLAYLEVEL(3, "OK (error detected : %s) \n", ZSTD_getErrorName(r));
+        }
+
+        /* New input given while the end of a frame is still being flushed belongs to the next frame :
+         * the frame must complete, and the input must be left untouched, like the single-thread path.
+         * With an empty last job, accepting that input used to deadlock. */
+        {   static const char* const variants[3] = { "empty last job", "empty last job, pledged size", "last job with data" };
+            int variant;
+            for (variant = 0; variant < 3; variant++) {
+                size_t const lastChunkSize = (variant == 2) ? jobSize : 0;
+                ZSTD_outBuffer out = { compressedBuffer, compressedBufferSize, 0 };
+                ZSTD_inBuffer in = { CNBuffer, srcSize - lastChunkSize, 0 };
+                size_t r;
+                DISPLAYLEVEL(3, "test%3i : new input while flushing the end of a frame (%s) : ", testNb++, variants[variant]);
+                CHECK_Z( ZSTD_CCtx_reset(mtctx, ZSTD_reset_session_only) );
+                if (variant == 1) CHECK_Z( ZSTD_CCtx_setPledgedSrcSize(mtctx, srcSize) );
+                while (in.pos < in.size)
+                    CHECK_Z( ZSTD_compressStream2(mtctx, &out, &in, ZSTD_e_continue) );
+                do {
+                    r = ZSTD_compressStream2(mtctx, &out, &in, ZSTD_e_flush);   /* posts every job */
+                    CHECK_Z(r);
+                } while (r != 0);
+                in.size = srcSize;    /* last chunk, if any */
+                out.size = out.pos;   /* no room : the frame ends, and stays unfinished */
+                r = ZSTD_compressStream2(mtctx, &out, &in, ZSTD_e_end);
+                CHECK_Z(r);
+                if ((r == 0) || (in.pos != in.size)) goto _output_error;
+                in.pos = 0;   /* new input, for the next frame */
+                out.size = compressedBufferSize;
+                do {
+                    r = ZSTD_compressStream2(mtctx, &out, &in, ZSTD_e_end);   /* must not block */
+                    CHECK_Z(r);
+                } while (r != 0);
+                if (in.pos != 0) goto _output_error;   /* left for the next frame */
+                {   size_t const dSize = ZSTD_decompress(decodedBuffer, decodedBufferSize, compressedBuffer, out.pos);
+                    if (dSize != srcSize) goto _output_error;   /* exactly the first frame */
+                    if (memcmp(decodedBuffer, CNBuffer, srcSize) != 0) goto _output_error;
+                }
+                do {
+                    r = ZSTD_compressStream2(mtctx, &out, &in, ZSTD_e_end);   /* the next frame */
+                    CHECK_Z(r);
+                } while (r != 0);
+                {   size_t const dSize = ZSTD_decompress(decodedBuffer, decodedBufferSize, compressedBuffer, out.pos);
+                    if (dSize != 2 * srcSize) goto _output_error;
+                    if (memcmp((const char*)decodedBuffer + srcSize, CNBuffer, srcSize) != 0) goto _output_error;
+                }
+                DISPLAYLEVEL(3, "OK \n");
+            }
+        }
+
+        DISPLAYLEVEL(3, "test%3i : too small srcSize with multiple threads : %u bytes : ", testNb++, (unsigned)srcSize);
+        {   size_t const r = FUZ_compressWithPledgedSrcSize(mtctx, compressedBuffer, compressedBufferSize, CNBuffer, srcSize, srcSize-1, &cSize);
+            if (ZSTD_getErrorCode(r) != ZSTD_error_srcSize_wrong) goto _output_error;   /* must fail : wrong srcSize */
+            if (cSize != 0) goto _output_error;   /* must fail before emitting anything, like the single-thread path */
+            DISPLAYLEVEL(3, "OK (error detected : %s) \n", ZSTD_getErrorName(r));
+        }
+
+        DISPLAYLEVEL(3, "test%3i : exact srcSize with multiple threads : %u bytes : ", testNb++, (unsigned)srcSize);
+        CHECK_Z( FUZ_compressWithPledgedSrcSize(mtctx, compressedBuffer, compressedBufferSize, CNBuffer, srcSize, srcSize, &cSize) );
+        if (ZSTD_findDecompressedSize(compressedBuffer, cSize) != srcSize) goto _output_error;
+        CHECK_Z( ZSTD_decompress(decodedBuffer, decodedBufferSize, compressedBuffer, cSize) );
+        if (memcmp(decodedBuffer, CNBuffer, srcSize) != 0) goto _output_error;
+        DISPLAYLEVEL(3, "OK \n");
+
+        CHECK_Z( ZSTD_CCtx_reset(mtctx, ZSTD_reset_session_only) );
+        CHECK_Z( ZSTD_CCtx_setParameter(mtctx, ZSTD_c_jobSize, 0) );
+    }
 
     /* Complex multithreading + dictionary test */
     {   U32 const nbWorkers = 2;
@@ -2298,6 +2970,39 @@ static int basicUnitTests(U32 seed, double compressibility, int bigTests)
     DISPLAYLEVEL(3, "OK \n");
 
 
+    DISPLAYLEVEL(3, "test%3i : Sequence length overflow: ", testNb++);
+    {
+        ZSTD_Sequence const sequences[] = {
+            { 1, 0x80000000U, 0x80000008U, 0 },
+            { 0, 0, 0, 0 }
+        };
+        ZSTD_CCtx* const cctx = ZSTD_createCCtx();
+        size_t const srcSize = 16;
+        int validate;
+        int delimiters;
+        CHECK(cctx == NULL, "Allocation failed");
+        for (validate = 0; validate <= 1; ++validate) {
+            for (delimiters = 0; delimiters <= 1; ++delimiters) {
+                CHECK_Z(ZSTD_CCtx_reset(cctx, ZSTD_reset_session_and_parameters));
+                CHECK_Z(ZSTD_CCtx_setParameter(cctx, ZSTD_c_validateSequences, validate));
+                CHECK_Z(ZSTD_CCtx_setParameter(cctx, ZSTD_c_blockDelimiters, delimiters));
+                cSize = ZSTD_compressSequences(cctx, compressedBuffer, compressedBufferSize,
+                                               sequences, delimiters ? 2 : 1, CNBuffer, srcSize);
+                if (delimiters) {
+                    CHECK(ZSTD_getErrorCode(cSize) != ZSTD_error_externalSequences_invalid,
+                          "Wrong error code: %s", ZSTD_getErrorName(cSize));
+                } else {
+                    CHECK_Z(cSize);
+                    CHECK(ZSTD_decompress(decodedBuffer, srcSize, compressedBuffer, cSize) != srcSize,
+                          "Wrong decompressed size");
+                    CHECK(memcmp(CNBuffer, decodedBuffer, srcSize) != 0, "Corruption!");
+                }
+            }
+        }
+        ZSTD_freeCCtx(cctx);
+    }
+    DISPLAYLEVEL(3, "OK \n");
+
     DISPLAYLEVEL(3, "test%3i : Testing large offset with small window size: ", testNb++);
     {
         ZSTD_CCtx* cctx = ZSTD_createCCtx();
@@ -2510,6 +3215,53 @@ static int basicUnitTests(U32 seed, double compressibility, int bigTests)
         ZSTD_freeCCtx(cctx);
         ZSTD_freeDCtx(dctx);
     }
+    DISPLAYLEVEL(3, "OK \n");
+
+#ifdef ZSTD_MULTITHREAD
+    /* Freeing or resetting the context must wait for the jobs still running,
+     * since they use its dictionary, pools and jobs table */
+    DISPLAYLEVEL(3, "test%3i : abandon a multi-threaded frame with a job in progress : ", testNb++);
+    {   size_t const jobSize = 1 MB;
+        const void* const dict = (const char*)CNBuffer + 2 * jobSize;
+        int scenario;
+        for (scenario = 0; scenario < 5; scenario++) {
+            ZSTD_CCtx* const cctx = ZSTD_createCCtx();
+            ZSTD_threadPool* const pool = (scenario == 1) ? ZSTD_createThreadPool(1) : NULL;
+            ZSTD_inBuffer in = { CNBuffer, (scenario == 2) ? 0 : jobSize, 0 };
+            ZSTD_outBuffer out = { compressedBuffer, compressedBufferSize, 0 };
+            CHECK(cctx == NULL, "ZSTD_createCCtx failed");
+            CHECK_Z( ZSTD_CCtx_setParameter(cctx, ZSTD_c_compressionLevel, 10) );
+            CHECK_Z( ZSTD_CCtx_setParameter(cctx, ZSTD_c_nbWorkers, 1) );
+            CHECK_Z( ZSTD_CCtx_setParameter(cctx, ZSTD_c_jobSize, (int)jobSize) );
+            if (pool != NULL) CHECK_Z( ZSTD_CCtx_refThreadPool(cctx, pool) );
+            CHECK_Z( ZSTD_CCtx_loadDictionary(cctx, dict, 1 MB) );   /* makes the first job slow */
+            CHECK_Z( ZSTD_compressStream2(cctx, &out, &in, ZSTD_e_continue) );   /* starts the first job, if any */
+            if (scenario == 2) {
+                /* empty frame : its only job is empty, and still runs when
+                 * ZSTD_e_end returns because the output buffer is full */
+                out.size = out.pos;
+                CHECK_Z( ZSTD_compressStream2(cctx, &out, &in, ZSTD_e_end) );
+            }
+            if (scenario == 4) {
+                /* the second job is prepared, and waits until the worker is free */
+                in.size = 2 * jobSize;
+                CHECK_Z( ZSTD_compressStream2(cctx, &out, &in, ZSTD_e_continue) );
+            }
+            if (scenario >= 3) {
+                /* abandon the frame, change the dictionary, and compress a new frame */
+                CHECK_Z( ZSTD_CCtx_reset(cctx, ZSTD_reset_session_only) );
+                CHECK_Z( ZSTD_CCtx_loadDictionary(cctx, dict, 512 KB) );
+                CHECK_Z( ZSTD_compress2(cctx, compressedBuffer, compressedBufferSize, CNBuffer, jobSize) );
+            }
+            ZSTD_freeCCtx(cctx);   /* scenarios 0 to 2 free it with a job in progress */
+            ZSTD_freeThreadPool(pool);
+        }
+    }
+    DISPLAYLEVEL(3, "OK \n");
+#endif
+
+    DISPLAYLEVEL(3, "test%3i : frame-completion checks and tracing : ", testNb++);
+    CHECK(FUZ_testFrameCompletion(seed, testNb), "frame-completion tests failed");
     DISPLAYLEVEL(3, "OK \n");
 
 _end:

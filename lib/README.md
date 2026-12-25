@@ -32,6 +32,15 @@ make install PREFIX=/usr LIBDIR=/usr/lib/aarch64-linux-gnu
 
 This will not only install the files in the correct directories, but also generate the correct paths for `pkg-config`.
 
+#### Shared library location
+
+By default, `make install` places the shared library based on the platform:
+
+- On Linux, macOS and BSD: in `LIBDIR` (`$(PREFIX)/lib` by default), next to `libzstd.a`.
+- On Windows (MinGW / MSYS2): in `$(PREFIX)/bin`, next to the executables. The import library `libzstd.dll.a` still goes to `LIBDIR` (`$(PREFIX)/lib` by default).
+
+To choose a different location, set `SHLIBDIR`.
+
 #### Multithreading support
 
 When building with `make`, by default the dynamic library is multithreaded and static library is single-threaded (for compatibility reasons).
@@ -190,28 +199,17 @@ The file structure is designed to make this selection manually achievable for an
 - The build macro `ZSTD_NO_INTRINSICS` can be defined to disable all explicit intrinsics.
   Compiler builtins are still used.
 
-- The build macro `ZSTD_DECODER_INTERNAL_BUFFER` can be set to control
-  the amount of extra memory used during decompression to store literals.
-  This defaults to 64kB.  Reducing this value reduces the memory footprint of
-  `ZSTD_DCtx` decompression contexts,
-  but might also result in a small decompression speed cost.
-
 - The C compiler macros `ZSTDLIB_VISIBLE`, `ZSTDERRORLIB_VISIBLE` and `ZDICTLIB_VISIBLE`
   can be overridden to control the visibility of zstd's API. Additionally,
   `ZSTDLIB_STATIC_API` and `ZDICTLIB_STATIC_API` can be overridden to control the visibility
   of zstd's static API. Specifically, it can be set to `ZSTDLIB_HIDDEN` to hide the symbols
   from the shared library. These macros default to `ZSTDLIB_VISIBILITY`,
-  `ZSTDERRORLIB_VSIBILITY`, and `ZDICTLIB_VISIBILITY` if unset, for backwards compatibility
+  `ZSTDERRORLIB_VISIBILITY`, and `ZDICTLIB_VISIBILITY` if unset, for backwards compatibility
   with the old macro names.
 
 - The C compiler macro `HUF_DISABLE_FAST_DECODE` disables the newer Huffman fast C
   and assembly decoding loops. You may want to use this macro if these loops are
   slower on your platform.
-
-- The macro `ZDICT_QSORT` can enforce selection of a specific sorting variant,
-  which is useful when autodetection fails, for example with older versions of `musl`.
-  For this scenario, it can be set as `ZDICT_QSORT=ZDICT_QSORT_C90`.
-  Other selectable suffixes are `_GNU`, `_APPLE`, `_MSVC` and `_C11`.
 
 #### Windows : using MinGW+MSYS to create DLL
 
