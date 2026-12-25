@@ -111,7 +111,11 @@ typedef struct {
  * end of a segment in ZSTD_compressBlock_doubleFast_noDict_generic().
  * Requires: ip + 1 <= iend - HASH_READ_SIZE.
  * @return: how many bytes to go before looking again. */
+#if defined(__aarch64__) /* inlining is faster on AArch64, the call on x86-64 */
+FORCE_INLINE_TEMPLATE
+#else
 FORCE_NOINLINE
+#endif
 ZSTD_ALLOW_POINTER_OVERFLOW_ATTR
 size_t ZSTD_doubleFast_probeLongMatch(
         const U32* hashLong, size_t hl0, const SeqStore_t* seqStore,
