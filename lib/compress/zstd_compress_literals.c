@@ -135,6 +135,7 @@ size_t ZSTD_compressLiterals (
                   ZSTD_strategy strategy,
                   int disableLiteralCompression,
                   int suspectUncompressible,
+                  int minSavingPercent,
                   int bmi2)
 {
     size_t const lhSize = 3 + (srcSize >= 1 KB) + (srcSize >= 16 KB);
@@ -184,7 +185,7 @@ size_t ZSTD_compressLiterals (
         }
     }
 
-    {   size_t const minGain = ZSTD_minGain(srcSize, strategy);
+    {   size_t const minGain = MAX(ZSTD_minGain(srcSize, strategy), srcSize * (size_t)minSavingPercent / 100);
         if ((cLitSize==0) || (cLitSize >= srcSize - minGain) || ERR_isError(cLitSize)) {
             ZSTD_memcpy(nextHuf, prevHuf, sizeof(*prevHuf));
             return ZSTD_noCompressLiterals(dst, dstCapacity, src, srcSize);

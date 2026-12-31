@@ -398,6 +398,7 @@ struct ZSTD_CCtx_params_s {
 
     ZSTD_dictAttachPref_e attachDictPref;
     ZSTD_ParamSwitch_e literalCompressionMode;
+    int minLiteralsSaving;   /* in percent, 0: only ZSTD_minGain() applies */
 
     /* Multithreading: used to pass parameters to mtctx */
     int nbWorkers;
