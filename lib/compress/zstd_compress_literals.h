@@ -26,6 +26,7 @@ size_t ZSTD_compressRleLiteralsBlock (void* dst, size_t dstCapacity, const void*
  * @entropyWorkspace: must be aligned on 4-bytes boundaries
  * @entropyWorkspaceSize : must be >= HUF_WORKSPACE_SIZE
  * @suspectUncompressible: sampling checks, to potentially skip huffman coding
+ * @minSavingPercent: see ZSTD_c_minLiteralsSaving
  */
 size_t ZSTD_compressLiterals (void* dst, size_t dstCapacity,
                         const void* src, size_t srcSize,
@@ -34,6 +35,7 @@ size_t ZSTD_compressLiterals (void* dst, size_t dstCapacity,
                               ZSTD_hufCTables_t* nextHuf,
                               ZSTD_strategy strategy, int disableLiteralCompression,
                               int suspectUncompressible,
+                              int minSavingPercent,
                               int bmi2);
 
 #endif /* ZSTD_COMPRESS_LITERALS_H */

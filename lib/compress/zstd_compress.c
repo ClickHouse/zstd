@@ -621,6 +621,11 @@ ZSTD_bounds ZSTD_cParam_getBounds(ZSTD_cParameter param)
         bounds.upperBound = ZSTD_BLOCKSPLITTER_LEVEL_MAX;
         return bounds;
 
+    case ZSTD_c_minLiteralsSaving:
+        bounds.lowerBound = 0;
+        bounds.upperBound = 100;
+        return bounds;
+
     case ZSTD_c_useRowMatchFinder:
         bounds.lowerBound = (int)ZSTD_ps_auto;
         bounds.upperBound = (int)ZSTD_ps_disable;
@@ -708,6 +713,7 @@ static int ZSTD_isUpdateAuthorized(ZSTD_cParameter param)
     case ZSTD_c_ldmHashRateLog:
     case ZSTD_c_forceAttachDict:
     case ZSTD_c_literalCompressionMode:
+    case ZSTD_c_minLiteralsSaving:
     case ZSTD_c_targetCBlockSize:
     case ZSTD_c_srcSizeHint:
     case ZSTD_c_stableInBuffer:
@@ -759,6 +765,7 @@ size_t ZSTD_CCtx_setParameter(ZSTD_CCtx* cctx, ZSTD_cParameter param, int value)
     case ZSTD_c_forceMaxWindow:
     case ZSTD_c_forceAttachDict:
     case ZSTD_c_literalCompressionMode:
+    case ZSTD_c_minLiteralsSaving:
     case ZSTD_c_jobSize:
     case ZSTD_c_overlapLog:
     case ZSTD_c_rsyncable:
@@ -1005,6 +1012,11 @@ size_t ZSTD_CCtxParams_setParameter(ZSTD_CCtx_params* CCtxParams,
         CCtxParams->preBlockSplitter_level = value;
         return (size_t)CCtxParams->preBlockSplitter_level;
 
+    case ZSTD_c_minLiteralsSaving:
+        BOUNDCHECK(ZSTD_c_minLiteralsSaving, value);
+        CCtxParams->minLiteralsSaving = value;
+        return (size_t)CCtxParams->minLiteralsSaving;
+
     case ZSTD_c_useRowMatchFinder:
         BOUNDCHECK(ZSTD_c_useRowMatchFinder, value);
         CCtxParams->useRowMatchFinder = (ZSTD_ParamSwitch_e)value;
@@ -1165,6 +1177,9 @@ size_t ZSTD_CCtxParams_getParameter(
         break;
     case ZSTD_c_blockSplitterLevel :
         *value = CCtxParams->preBlockSplitter_level;
+        break;
+    case ZSTD_c_minLiteralsSaving :
+        *value = CCtxParams->minLiteralsSaving;
         break;
     case ZSTD_c_useRowMatchFinder :
         *value = (int)CCtxParams->useRowMatchFinder;
@@ -2910,7 +2925,7 @@ ZSTD_entropyCompressSeqStore_internal(
                                     &prevEntropy->huf, &nextEntropy->huf,
                                     cctxParams->cParams.strategy,
                                     ZSTD_literalsCompressionIsDisabled(cctxParams),
-                                    suspectUncompressible, bmi2);
+                                    suspectUncompressible, cctxParams->minLiteralsSaving, bmi2);
         FORWARD_IF_ERROR(cSize, "ZSTD_compressLiterals failed");
         assert(cSize <= dstCapacity);
         op += cSize;

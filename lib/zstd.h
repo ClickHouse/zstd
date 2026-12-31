@@ -665,6 +665,7 @@ typedef enum {
      * ZSTD_c_prefetchCDictTables
      * ZSTD_c_enableSeqProducerFallback
      * ZSTD_c_maxBlockSize
+     * ZSTD_c_minLiteralsSaving
      * Because they are not stable, it's necessary to define ZSTD_STATIC_LINKING_ONLY to access them.
      * note : never ever use experimentalParam? names directly;
      *        also, the enums values themselves are unstable and can still change.
@@ -688,7 +689,8 @@ typedef enum {
      ZSTD_c_experimentalParam17=1014,
      ZSTD_c_experimentalParam18=1015,
      ZSTD_c_experimentalParam19=1016,
-     ZSTD_c_experimentalParam20=1017
+     ZSTD_c_experimentalParam20=1017,
+     ZSTD_c_experimentalParam21=1018
 } ZSTD_cParameter;
 
 typedef struct {
@@ -2568,6 +2570,19 @@ ZSTDLIB_STATIC_API size_t ZSTD_CCtx_refPrefix_advanced(ZSTD_CCtx* cctx, const vo
  */
 #define ZSTD_c_repcodeResolution ZSTD_c_experimentalParam19
 #define ZSTD_c_searchForExternalRepcodes ZSTD_c_experimentalParam19 /* older name */
+
+/* ZSTD_c_minLiteralsSaving
+ * Allowed values are between 0 and 100 included, in percent of the literals of a block.
+ *
+ * Literals are entropy-coded only when this makes them smaller by at least this share.
+ * Otherwise they are stored uncompressed, which is much faster to decode.
+ * The default, 0, is the minimum that the library always requires, about 1.6%
+ * (less at strategies btultra and btultra2); smaller values than this minimum have no effect.
+ *
+ * Not taken into account when choosing split points (ZSTD_c_splitAfterSequences),
+ * nor by compression with ZSTD_c_targetCBlockSize.
+ */
+#define ZSTD_c_minLiteralsSaving ZSTD_c_experimentalParam21
 
 
 /*! ZSTD_CCtx_getParameter() :
